@@ -1,0 +1,27 @@
+{
+  "name": "claude-linux-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deja que Claude use tu escritorio Linux (GNOME en Wayland). No oficial.",
+  "type": "module",
+  "bin": {
+    "claude-linux-desktop-mcp": "dist/server.mjs"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "daemon": "python3 daemon/cdcd.py",
+    "test:e2e": "node scripts/test-e2e.mjs",
+    "build": "esbuild server/index.js --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.mjs --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

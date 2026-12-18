@@ -1,0 +1,62 @@
+.cdc-indicator.cdc-acting {
+  background-color: #c01c28;
+  border-radius: 99px;
+  color: white;
+}
+.cdc-indicator.cdc-acting .system-status-icon {
+  color: white;
+}
+.cdc-indicator.cdc-paused .system-status-icon {
+  color: #f6d32d;
+}
+.cdc-indicator.cdc-off {
+  opacity: 0.45;
+}
+
+.cdc-glow {
+  border: 5px solid rgba(217, 119, 87, 0.95);
+  box-shadow: inset 0 0 28px 6px rgba(217, 119, 87, 0.55);
+}
+.cdc-banner {
+  background-color: rgba(217, 119, 87, 0.96);
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 11pt;
+  border-radius: 99px;
+  padding: 6px 18px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.cdc-bar {
+  background-color: rgba(30, 30, 34, 0.94);
+  border: 2px solid rgba(217, 119, 87, 0.95);
+  border-radius: 99px;
+  padding: 6px 8px 6px 18px;
+  spacing: 10px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+}
+.cdc-bar.cdc-bar-paused {
+  border-color: #f6d32d;
+}
+.cdc-bar-label {
+  color: #ffffff;
+  font-weight: bold;
+}
+.cdc-bar-hint {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 9pt;
+  padding-right: 8px;
+}
+.cdc-bar-button {
+  background-color: rgba(217, 119, 87, 0.95);
+  color: #ffffff;
+  border-radius: 99px;
+  padding: 4px 14px;
+  font-weight: bold;
+}
+.cdc-bar-button:hover {
+  background-color: rgba(235, 140, 108, 1);
+}
+.cdc-bar-sudo {
+  background-color: #c01c28;
+}

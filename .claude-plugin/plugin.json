@@ -1,0 +1,22 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "linux-desktop",
+  "version": "0.1.0",
+  "description": "Deja que Claude use tu escritorio Linux (GNOME en Wayland): capturas, ratón, teclado, ventanas y accesibilidad, con interruptor de encendido/apagado en la barra superior. No oficial.",
+  "keywords": [
+    "linux",
+    "gnome",
+    "wayland",
+    "computer-use",
+    "desktop"
+  ],
+  "license": "MIT",
+  "mcpServers": "./.mcp.json",
+  "icon": "./.claude-plugin/icon.png",
+  "author": {
+    "name": "Mizar-Contasti",
+    "url": "https://github.com/Mizar-Contasti"
+  },
+  "repository": "https://github.com/Mizar-Contasti/claude-linux-desktop",
+  "homepage": "https://github.com/Mizar-Contasti/claude-linux-desktop"
+}

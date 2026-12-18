@@ -1,0 +1,13 @@
+[Unit]
+Description=Claude Desktop Control (daemon local de control del escritorio para Claude Code)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 @ROOT@/daemon/cdcd.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

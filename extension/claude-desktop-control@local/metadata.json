@@ -1,0 +1,7 @@
+{
+  "uuid": "claude-desktop-control@local",
+  "name": "Control de Claude",
+  "description": "Interruptor de pausa e indicador para el control del escritorio de Claude Code, y lista de ventanas por D-Bus para su daemon local.",
+  "shell-version": ["48", "49", "50"],
+  "version": 1
+}

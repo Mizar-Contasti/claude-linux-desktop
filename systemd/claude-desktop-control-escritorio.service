@@ -1,0 +1,10 @@
+[Unit]
+Description=Escritorio de Claude (GNOME aparte con su propio ratón y teclado)
+PartOf=graphical-session.target
+After=graphical-session.target claude-desktop-control.service
+
+[Service]
+Type=simple
+ExecStart=@ROOT@/scripts/escritorio-claude-run.sh
+KillMode=control-group
+Restart=no
