@@ -63,7 +63,7 @@ CSS = """
   border-radius: 10px; background-color: #1d1d20;
   box-shadow: 0 0 0 1px alpha(currentColor, 0.12);
 }
-.live-tile { padding: 0; border-radius: 10px; }
+.live-tile { padding: 0; margin: 0; min-width: 0; min-height: 0; border-radius: 10px; }
 .enlarge-badge {
   margin: 5px; padding: 3px; border-radius: 6px; color: #ffffff;
   background-color: rgba(0, 0, 0, 0.55); -gtk-icon-size: 12px;
@@ -113,7 +113,7 @@ class DeskClient:
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Claude Linux Desktop")
-        self.set_default_size(460, 600)
+        self.set_default_size(460, 660)
         self.set_icon_name(APP_ID)
 
         self.updating = False
@@ -141,7 +141,9 @@ class Window(Adw.ApplicationWindow):
         # Hero: a fixed 144x81 tile (app icon, or Claude's desktop live), name and state.
         self.tile = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
                               width_request=144, height_request=81, valign=Gtk.Align.CENTER)
-        self.tile.add_named(Gtk.Image(icon_name=APP_ID, pixel_size=84), "icon")
+        self.tile.set_hhomogeneous(True)
+        self.tile.set_vhomogeneous(True)
+        self.tile.add_named(Gtk.Image(icon_name=APP_ID, pixel_size=84, halign=Gtk.Align.CENTER), "icon")
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
                                    css_classes=["live-view"], width_request=144, height_request=81,
                                    hexpand=False, vexpand=False)
@@ -450,9 +452,13 @@ class Window(Adw.ApplicationWindow):
             time.sleep(max(0.05, FRAME_INTERVAL - (time.time() - t0)))
 
     def no_frame(self, key):
-        if key == self.view_key and self.view_ok:
+        if key != self.view_key:
+            return False
+        if self.view_ok:
             self.view_ok = False
             self.tile.set_visible_child_name("icon")
+        if self.show_view and not bool(self.prop("Paused", False)):
+            self.set_pill("On · its desktop opens when Claude acts", "on")
         return False
 
     def show_frame(self, r, key):

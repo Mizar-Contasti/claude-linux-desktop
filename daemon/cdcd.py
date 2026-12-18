@@ -339,8 +339,14 @@ class Daemon:
         self.audit({"evento": "where", "valor": where})
         self._emit_props(Where=where)
         if where == "usuario":
-            # Each session's desktop opens on demand (first command); going back closes them all.
-            subprocess.run(["systemctl", "--user", "--no-block", "stop", "claude-desktop-control-escritorio@*.service"])
+            # Each session's desktop opens on demand (first command). Going back to the user's desktop
+            # closes them, but only after a minute: flipping back and forth keeps them (and the live view).
+            def later():
+                time.sleep(60)
+                if self.where() == "usuario":
+                    subprocess.run(["systemctl", "--user", "--no-block", "stop",
+                                    "claude-desktop-control-escritorio@*.service"])
+            threading.Thread(target=later, daemon=True).start()
         self.publish_sessions()
 
     def forward(self, req, client, key):
@@ -405,6 +411,8 @@ class Daemon:
         cwd = str((info or {}).get("cwd") or "")
         if cwd and "scratch-workspaces" not in cwd:
             return os.path.basename(cwd.rstrip("/")) or "Claude Code"
+        if not info:
+            return "Older Claude sessions"
         return "Claude Code"
 
     def session_connected(self, key, info, delta):
@@ -441,7 +449,8 @@ class Daemon:
                 out.append({"key": s["key"], "title": s["title"], "connected": s["conns"] > 0,
                             "desktop": "own" if self.where() == "claude" else "user",
                             "paused": s["key"] in self.session_paused,
-                            "status": s["status"], "last": round(s["last"], 1)})
+                            "status": s["status"] if now - s["last"] < 8 or s["key"] in self.session_paused
+                            else "Idle", "last": round(s["last"], 1)})
         out.sort(key=lambda x: -x["last"])
         return out
 
@@ -456,9 +465,10 @@ class Daemon:
     def _reap_sessions(self):
         """A session that closed: forget it and close its desktop after 2 minutes."""
         now = time.time()
-        if now - self._reap_t < 5:
+        if now - self._reap_t < 3:
             return
         self._reap_t = now
+        self.publish_sessions()  # e.g. "Clicking" turns into "Idle"
         gone = []
         with self.sess_lock:
             for k, s in list(self.sessions.items()):
