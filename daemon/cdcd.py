@@ -444,12 +444,10 @@ class Daemon:
                 main_paused = bool(json.load(f).get("paused"))
         except (OSError, ValueError):
             return
-        if main_paused and not self.paused.is_set():
-            self._mirrored = True
-            self.set_paused(True, source="main switch")
-        elif not main_paused and getattr(self, "_mirrored", False) and self.paused.is_set():
-            self._mirrored = False
-            self.set_paused(False, source="main switch")
+        # Claude's own desktop has no switch of its own that the user can reach: it always
+        # follows the main one (also right after starting, when its saved state may be stale).
+        if main_paused != self.paused.is_set():
+            self.set_paused(main_paused, source="main switch")
 
     def _tick(self):
         if CLAUDE_DESKTOP:

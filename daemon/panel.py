@@ -72,7 +72,7 @@ class DeskClient:
         if self.sock is None:
             self.token = json.load(open(DESK_CONFIG))["token"]
             self.sock = socket.socket(socket.AF_UNIX)
-            self.sock.settimeout(10)
+            self.sock.settimeout(4)
             self.sock.connect(os.path.join(DESK_RUN, "cdcd.sock"))
             self.f = self.sock.makefile("rw")
         try:
@@ -352,6 +352,8 @@ class Window(Adw.ApplicationWindow):
                 r = self.desk.frame()
                 GLib.idle_add(self.show_frame, r)
             except Exception:
+                # Start over with a fresh connection (Claude's desktop may have restarted).
+                self.desk.close()
                 GLib.idle_add(self.set_pill, "Opening its desktop…", "on")
                 time.sleep(1)
             time.sleep(max(0.05, FRAME_INTERVAL - (time.time() - t0)))

@@ -295,7 +295,7 @@ class Overlay {
                 style_class: 'cdc-glow', reactive: false,
                 x: m.x, y: m.y, width: m.width, height: m.height,
             }));
-            const banner = new St.Label({text: 'Claude is using your computer', style_class: 'cdc-banner', reactive: false});
+            const banner = new St.Label({text: IS_CLAUDE_DESKTOP ? 'Claude is working here' : 'Claude is using your computer', style_class: 'cdc-banner', reactive: false});
             this._add(banner);
             const top = m.index === Main.layoutManager.primaryIndex ? Main.panel.height : 0;
             const place = () => banner.set_position(m.x + Math.floor((m.width - banner.width) / 2), m.y + top + 12);
@@ -388,7 +388,7 @@ class ControlBar extends St.BoxLayout {
             this._pause.label = 'Resume';
             this.add_style_class_name('cdc-bar-paused');
         } else {
-            this._label.text = '●  Claude is using your computer';
+            this._label.text = IS_CLAUDE_DESKTOP ? '●  Claude is working here' : '●  Claude is using your computer';
             this._pause.label = 'Pause';
             this.remove_style_class_name('cdc-bar-paused');
         }

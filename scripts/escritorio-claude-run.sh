@@ -30,7 +30,8 @@ EOF
       org.freedesktop.Tracker3.Miner.Files.Control org.freedesktop.Tracker3.Writeback \
       org.gnome.evolution.dataserver.Sources5 org.gnome.evolution.dataserver.Calendar8 \
       org.gnome.evolution.dataserver.AddressBook10 org.gnome.evolution.dataserver.UserPrompter0 \
-      org.gnome.Shell.CalendarServer ca.desrt.dconf org.freedesktop.systemd1; do
+      org.gnome.Shell.CalendarServer ca.desrt.dconf org.freedesktop.systemd1 \
+      org.gnome.OnlineAccounts org.gnome.Identity; do
     printf '[D-BUS Service]\nName=%s\nExec=/bin/false\n' "$name" > "$RUN/servicios/$name.service"
   done
   cat > "$RUN/bus.conf" <<EOF
