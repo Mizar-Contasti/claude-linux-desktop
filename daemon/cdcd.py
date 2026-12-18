@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""claude-desktop-control: daemon local que da «computer use» a Claude Code en GNOME Wayland.
+"""Claude Linux Desktop (claude-desktop-control): local daemon that gives Claude Code "computer use" on GNOME Wayland.
 
-- Escucha SOLO en un socket Unix ($XDG_RUNTIME_DIR/claude-desktop-control/cdcd.sock, carpeta 0700),
-  comprueba que quien conecta es el mismo usuario (SO_PEERCRED) y exige el token de
-  ~/.config/claude-desktop-control/config.json (0600). No abre ningún puerto de red.
-- Publica su estado en el bus de sesión (local.ClaudeDesktopControl) para el interruptor de pausa:
-  la extensión de GNOME Shell (barra superior) o, si no está activa, una ventanita propia.
-- Registra cada acción en ~/.local/state/claude-desktop-control/acciones.log.
+- Listens ONLY on a Unix socket ($XDG_RUNTIME_DIR/claude-desktop-control/cdcd.sock, folder 0700),
+  checks that the peer is the same user (SO_PEERCRED) and requires the token from
+  ~/.config/claude-desktop-control/config.json (0600). It opens no network port.
+- Publishes its state on the session bus (local.ClaudeDesktopControl) for the pause switch:
+  the GNOME Shell extension (top bar) or, if that is not active, a small window of its own.
+- Logs every action to ~/.local/state/claude-desktop-control/acciones.log.
 """
 import hmac
 import json
@@ -40,14 +40,14 @@ import keys  # noqa: E402
 import screen  # noqa: E402
 import series  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.environ.get("CDC_CONFIG_DIR", os.path.join(HOME, ".config", "claude-desktop-control"))
 STATE_DIR = os.environ.get("CDC_STATE_DIR", os.path.join(HOME, ".local", "state", "claude-desktop-control"))
 RUN_DIR = os.environ.get("CDC_RUN_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
                                                       "claude-desktop-control")
 SOCK_PATH = os.path.join(RUN_DIR, "cdcd.sock")
-# «Escritorio de Claude»: este daemon corre dentro de un gnome-shell aparte (sin tocar el del usuario).
+# "Claude's own desktop": this daemon runs inside a separate gnome-shell (the user's is left untouched).
 CLAUDE_DESKTOP = os.environ.get("CDC_DESKTOP") == "claude"
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 LOG_FILE = os.path.join(STATE_DIR, "acciones-escritorio-claude.log" if CLAUDE_DESKTOP else "acciones.log")
@@ -78,7 +78,7 @@ IFACE_XML = """
   </interface>
 </node>"""
 
-# Apps y ventanas en las que Claude nunca teclea ni hace clic (permisos y contraseñas del sistema).
+# Apps and windows where Claude never types or clicks (system permission and password prompts).
 SENSITIVE_WM = {"xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gcr-prompter", "org.gnome.seahorse.application",
                 "polkit-gnome-authentication-agent-1", "pinentry", "pinentry-gnome3", "zenity"}
 PASSWORD_PROMPT = re.compile(r"(\[sudo\]|password|contraseña|passphrase|frase de paso|clave|pin)\b[^\n]*:\s*$",
@@ -89,11 +89,11 @@ INPUT_CMDS = {"move", "click", "drag", "scroll", "type", "key", "a11y_action", "
 
 
 class PausedMidway(RuntimeError):
-    """El usuario pausó en mitad de una acción."""
+    """The user paused in the middle of an action."""
 
 
-RESUMED_MSG = ("Se reanudó después de una pausa del usuario: la pantalla pudo cambiar mientras tanto. "
-               "Esta acción NO se ejecutó. Toma una captura nueva (screenshot) y vuelve a decidir qué hacer.")
+RESUMED_MSG = ("Resumed after the user paused: the screen may have changed in the meantime. "
+               "This action was NOT executed. Take a new screenshot and decide again what to do.")
 
 
 def log(msg):
@@ -118,7 +118,7 @@ class Daemon:
         if self.cfg.get("paused"):
             self.paused.set()
         self.acting = False
-        self.status_text = "En espera"
+        self.status_text = "Idle"
         self.acting_until = 0.0
         self.kbd = None
         self.ptr = None
@@ -132,7 +132,7 @@ class Daemon:
         self.main_loop = GLib.MainLoop()
         self.log_lock = threading.Lock()
 
-    # ------------------------------------------------------------ configuración y registro
+    # ------------------------------------------------------------ configuration and logging
 
     def _load_config(self):
         cfg = {}
@@ -162,7 +162,7 @@ class Daemon:
             with os.fdopen(fd, "a") as f:
                 f.write(line + "\n")
 
-    # ------------------------------------------------------------ D-Bus (hilo propio)
+    # ------------------------------------------------------------ D-Bus (own thread)
 
     def _dbus_thread(self):
         self.dbus_ctx.push_thread_default()
@@ -170,7 +170,7 @@ class Daemon:
         node = Gio.DBusNodeInfo.new_for_xml(IFACE_XML)
         self.bus.register_object(OBJ_PATH, node.interfaces[0], self._on_method, self._on_get_property, None)
         Gio.bus_own_name_on_connection(self.bus, BUS_NAME, Gio.BusNameOwnerFlags.NONE, None,
-                                       lambda *_: log(f"no pude registrar {BUS_NAME} en D-Bus (¿otro daemon?)"))
+                                       lambda *_: log(f"could not register {BUS_NAME} on D-Bus (another daemon?)"))
         Gio.bus_watch_name_on_connection(self.bus, SHELL_NAME, Gio.BusNameWatcherFlags.NONE,
                                          self._on_shell_appeared, self._on_shell_vanished)
         src = GLib.timeout_source_new(250)
@@ -180,7 +180,7 @@ class Daemon:
         loop.run()
 
     def _sender_allowed_to_resume(self, sender):
-        """Reanudar solo desde la interfaz visible: gnome-shell (extensión) o nuestra ventanita."""
+        """Resume only from the visible UI: gnome-shell (extension) or our small window."""
         try:
             pid = self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                                      "GetConnectionUnixProcessID", GLib.Variant("(s)", (sender,)),
@@ -189,7 +189,7 @@ class Daemon:
                 comm = f.read().strip()
             if comm == "gnome-shell":
                 return True
-            # La app «Control de Claude» (panel.py), aunque la haya abierto el usuario desde el menú.
+            # The Claude control app (panel.py), even if the user opened it from the menu.
             with open(f"/proc/{pid}/cmdline", "rb") as f:
                 argv = f.read().split(b"\0")
             script = argv[1].decode() if len(argv) > 1 else ""
@@ -204,8 +204,8 @@ class Daemon:
     def _on_method(self, conn, sender, path, iface, method, params, invocation):
         try:
             if method == "StopRoot":
-                # Cerrar el modo sudo lo puede pedir cualquiera: solo quita permisos.
-                threading.Thread(target=self.root_stop, args=("interruptor",), daemon=True).start()
+                # Anyone may ask to close sudo mode: it only removes permissions.
+                threading.Thread(target=self.root_stop, args=("switch",), daemon=True).start()
                 invocation.return_value(None)
                 return
             if method == "GetMonitors":
@@ -214,16 +214,16 @@ class Daemon:
             if method == "SetWhere":
                 if not self._sender_allowed_to_resume(sender):
                     invocation.return_dbus_error("local.ClaudeDesktopControl.Error.NotAllowed",
-                                                 "Solo la app o la barra superior pueden elegir dónde trabaja Claude")
+                                                 "Only the app or the top bar can choose where Claude works")
                     return
                 threading.Thread(target=self.set_where, args=(params.unpack()[0],), daemon=True).start()
                 invocation.return_value(None)
                 return
             if method == "SetScreens":
-                # Elegir pantallas puede ampliar el acceso: solo desde la interfaz visible.
+                # Choosing screens can widen access: only from the visible UI.
                 if not self._sender_allowed_to_resume(sender):
                     invocation.return_dbus_error("local.ClaudeDesktopControl.Error.NotAllowed",
-                                                 "Solo el interruptor visible puede elegir las pantallas")
+                                                 "Only the visible switch can choose the screens")
                     return
                 self.set_screens(params.unpack()[0])
                 invocation.return_value(None)
@@ -234,9 +234,9 @@ class Daemon:
                 want = params.unpack()[0]
             if not want and not self._sender_allowed_to_resume(sender):
                 invocation.return_dbus_error("local.ClaudeDesktopControl.Error.NotAllowed",
-                                             "Solo el interruptor visible (barra superior o ventana) puede reanudar")
+                                             "Only the visible switch (top bar or window) can resume")
                 return
-            self.set_paused(want, source="interruptor")
+            self.set_paused(want, source="switch")
             invocation.return_value(None)
         except Exception as e:
             invocation.return_dbus_error("local.ClaudeDesktopControl.Error.Failed", str(e))
@@ -258,14 +258,14 @@ class Daemon:
             self.bus.emit_signal(None, OBJ_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                  GLib.Variant("(sa{sv}as)", ("local.ClaudeDesktopControl", changed, [])))
         except Exception as e:
-            log(f"no pude emitir el cambio de estado: {e}")
+            log(f"could not emit the state change: {e}")
 
     def set_paused(self, value, source):
         if value == self.paused.is_set():
             return
         if value:
             self.paused.set()
-            # Suelta cualquier tecla o botón que hubiera quedado pulsado.
+            # Release any key or button left pressed.
             for dev in (self.kbd, self.ptr):
                 try:
                     dev and dev.release_all()
@@ -277,17 +277,17 @@ class Daemon:
             self.resumed.clear()
         self.cfg["paused"] = value
         self._write_config(self.cfg)
-        self.status_text = "En pausa" if value else "En espera"
-        self.audit({"evento": "pausa" if value else "reanudar", "origen": source})
+        self.status_text = "Paused" if value else "Idle"
+        self.audit({"evento": "pause" if value else "resume", "origen": source})
         self._emit_props(Paused=value, Status=self.status_text)
 
-    # ------------------------------------------------------------ dónde trabaja Claude
+    # ------------------------------------------------------------ where Claude works
 
     DESK_UNIT = "claude-desktop-control-escritorio.service"
     DESK_RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
                             "claude-desktop-control-escritorio")
     DESK_CONFIG = os.path.join(HOME, ".config", "claude-desktop-control", "escritorio", "config.json")
-    # Lo que no se reenvía: el estado, la pausa y el modo sudo son siempre de este daemon.
+    # Not forwarded: status, pause and sudo mode always belong to this daemon.
     LOCAL_CMDS = {"status", "pause", "log", "frame", "sudo_start", "sudo_run", "sudo_stop"}
 
     def where(self):
@@ -297,13 +297,13 @@ class Daemon:
         where = "claude" if where == "claude" else "usuario"
         self.cfg["where"] = where
         self._write_config(self.cfg)
-        self.audit({"evento": "dónde", "valor": where})
+        self.audit({"evento": "where", "valor": where})
         self._emit_props(Where=where)
         verb = "start" if where == "claude" else "stop"
         subprocess.run(["systemctl", "--user", "--no-block", verb, self.DESK_UNIT])
 
     def forward(self, req, client):
-        """Manda la orden al daemon del escritorio de Claude (lo arranca si hace falta)."""
+        """Sends the command to the daemon of Claude's own desktop (starting it if needed)."""
         sock_path = os.path.join(self.DESK_RUN, "cdcd.sock")
         deadline = time.time() + 60
         started = False
@@ -319,56 +319,56 @@ class Daemon:
                     subprocess.run(["systemctl", "--user", "start", "--no-block", self.DESK_UNIT])
                     started = True
                 if time.time() > deadline:
-                    return {"ok": False, "error": "el escritorio de Claude no arrancó a tiempo"}
+                    return {"ok": False, "error": "Claude's own desktop did not start in time"}
                 time.sleep(0.5)
         try:
             f = s.makefile("rw")
             f.write(json.dumps({"id": 1, "token": token, "cmd": req.get("cmd"), "args": req.get("args") or {},
-                                "client": f"{client} (vía escritorio principal)"}) + "\n")
+                                "client": f"{client} (via main desktop)"}) + "\n")
             f.flush()
             line = f.readline()
         finally:
             s.close()
         if not line:
-            return {"ok": False, "error": "el escritorio de Claude se cerró a mitad de la orden"}
+            return {"ok": False, "error": "Claude's own desktop closed in the middle of the command"}
         resp = json.loads(line)
         resp.pop("id", None)
         return resp
 
-    # ------------------------------------------------------------ pantallas permitidas
+    # ------------------------------------------------------------ allowed screens
 
     def set_screens(self, connector):
         connector = connector or "all"
         if connector != "all" and connector not in [m["connector"] for m in screen.monitors()]:
-            raise ValueError(f"no hay ninguna pantalla {connector}")
+            raise ValueError(f"there is no screen {connector}")
         self.cfg["screens"] = connector
         self._write_config(self.cfg)
-        self.audit({"evento": "pantallas", "valor": connector})
+        self.audit({"evento": "screens", "valor": connector})
         self._emit_props(Screens=connector)
 
     def allowed_monitor(self):
-        """None si Claude puede usar todas las pantallas; si no, el monitor elegido por el usuario."""
+        """None if Claude may use all screens; otherwise the monitor chosen by the user."""
         sel = self.cfg.get("screens", "all")
         if sel == "all":
             return None
         for m in screen.monitors():
             if m["connector"] == sel:
                 return m
-        raise PermissionError(f"La pantalla que el usuario eligió para ti ({sel}) no está conectada. "
-                              "Pídele que elija otra en el interruptor.")
+        raise PermissionError(f"The screen the user chose for you ({sel}) is not connected. "
+                              "Ask them to choose another one in the switch.")
 
     @staticmethod
     def _inside(m, x, y):
         return m["x"] <= x < m["x"] + m["width"] and m["y"] <= y < m["y"] + m["height"]
 
     def _limit_msg(self, m):
-        return (f"El usuario solo te deja usar la pantalla {m['connector']} (monitor {m['index']}: x {m['x']}–"
+        return (f"The user only lets you use screen {m['connector']} (monitor {m['index']}: x {m['x']}–"
                 f"{m['x'] + m['width'] - 1}, y {m['y']}–{m['y'] + m['height'] - 1}).")
 
     def check_point(self, x, y):
         m = self.allowed_monitor()
         if m and not self._inside(m, x, y):
-            raise PermissionError(f"Ese punto ({x},{y}) está fuera de tu pantalla. " + self._limit_msg(m))
+            raise PermissionError(f"That point ({x},{y}) is outside your screen. " + self._limit_msg(m))
 
     def window_allowed(self, w):
         m = self.allowed_monitor()
@@ -377,24 +377,24 @@ class Daemon:
         x, y, ww, hh = w["frame_rect"]
         return self._inside(m, x + ww // 2, y + hh // 2)
 
-    def check_window(self, w, what="esa ventana"):
+    def check_window(self, w, what="that window"):
         if not self.window_allowed(w):
-            raise PermissionError(f"Me niego: {what} está en otra pantalla. " + self._limit_msg(self.allowed_monitor()))
+            raise PermissionError(f"Refused: {what} is on another screen. " + self._limit_msg(self.allowed_monitor()))
 
     def check_focused_window(self):
-        """Antes de teclear: la ventana con el foco tiene que estar en la pantalla permitida."""
+        """Before typing: the focused window must be on the allowed screen."""
         if not self.allowed_monitor() or not self.extension_present:
             return
         focused = next((w for w in self.shell_call("ListWindows") if w.get("focused")), None)
         if focused:
-            self.check_window(focused, f"la ventana con el foco («{focused.get('title')}»)")
+            self.check_window(focused, f"the focused window (\"{focused.get('title')}\")")
 
     def check_ref_window(self, ref):
         if not self.allowed_monitor() or not self.extension_present:
             return
         w = self._window_of_ref(ref)
         if w:
-            self.check_window(w, "la ventana de ese elemento")
+            self.check_window(w, "that element's window")
 
     def _window_of_ref(self, ref):
         acc = self.a11y.get(ref)
@@ -408,10 +408,10 @@ class Daemon:
             next((w for w in cand if w.get("focused")), None) or (cand[0] if len(cand) == 1 else None)
 
     def wait_resume(self, client):
-        """Bloquea (en el hilo del cliente) hasta que el usuario reanude. Devuelve los segundos esperados."""
+        """Blocks (in the client thread) until the user resumes. Returns the seconds waited."""
         t0 = time.time()
         self.waiting_clients = getattr(self, "waiting_clients", 0) + 1
-        self.status_text = "En pausa: Claude espera a que reanudes"
+        self.status_text = "Paused: Claude is waiting for you to resume"
         self._emit_props(Status=self.status_text)
         try:
             while self.paused.is_set():
@@ -422,7 +422,7 @@ class Daemon:
 
     def begin_action(self, desc):
         self.acting_until = time.time() + 3600
-        self.status_text = f"Actuando: {desc}"
+        self.status_text = f"Acting: {desc}"
         if not self.acting:
             self.acting = True
             self._emit_props(Acting=True, Status=self.status_text)
@@ -431,10 +431,10 @@ class Daemon:
         self.ensure_panel()
 
     def end_action(self):
-        self.acting_until = time.time() + 0.8  # deja la señal visible un momento
+        self.acting_until = time.time() + 0.8  # keep the indicator visible for a moment
 
     def _mirror_main_pause(self):
-        """El interruptor principal (barra superior, tecla Pausa) también pausa el escritorio de Claude."""
+        """The main switch (top bar, Pause key) also pauses Claude's own desktop."""
         now = time.time()
         if now - getattr(self, "_mirror_t", 0) < 1:
             return
@@ -446,33 +446,33 @@ class Daemon:
             return
         if main_paused and not self.paused.is_set():
             self._mirrored = True
-            self.set_paused(True, source="interruptor principal")
+            self.set_paused(True, source="main switch")
         elif not main_paused and getattr(self, "_mirrored", False) and self.paused.is_set():
             self._mirrored = False
-            self.set_paused(False, source="interruptor principal")
+            self.set_paused(False, source="main switch")
 
     def _tick(self):
         if CLAUDE_DESKTOP:
             self._mirror_main_pause()
         if self.acting and time.time() > self.acting_until:
             self.acting = False
-            self.status_text = "En pausa" if self.paused.is_set() else "En espera"
+            self.status_text = "Paused" if self.paused.is_set() else "Idle"
             self._emit_props(Acting=False, Status=self.status_text)
         return True
 
     def _on_shell_appeared(self, *_):
         self.extension_present = True
-        log("extensión de GNOME Shell presente: uso su interruptor y su lista de ventanas")
-        # La app «Control de Claude» sigue abierta si el usuario la está usando.
+        log("GNOME Shell extension present: using its switch and its window list")
+        # The Claude control app stays open if the user is using it.
 
     def _on_shell_vanished(self, *_):
         self.extension_present = False
 
     def ensure_panel(self):
-        """Sin extensión, muestra la ventanita con el interruptor de pausa.
-        En el escritorio de Claude, el «panel» es el visor que el usuario ve en su propio escritorio."""
+        """Without the extension, shows the small window with the pause switch.
+        On Claude's own desktop, the "panel" is the viewer the user sees on their own desktop."""
         if CLAUDE_DESKTOP:
-            return  # la app «Control de Claude» del usuario ya muestra este escritorio
+            return  # the user's Claude control app already shows this desktop
         if False:
             env = dict(os.environ)
             env.pop("DBUS_SESSION_BUS_ADDRESS", None)
@@ -491,7 +491,7 @@ class Daemon:
         self.panel = subprocess.Popen([sys.executable, os.path.join(HERE, "panel.py")],
                                       stdin=subprocess.DEVNULL, start_new_session=True)
 
-    # ------------------------------------------------------------ extensión de GNOME Shell
+    # ------------------------------------------------------------ GNOME Shell extension
 
     def shell_call(self, method, args=None, sig=None):
         if not self.extension_present:
@@ -501,13 +501,13 @@ class Daemon:
                             0, 5000, None)
         return json.loads(res.unpack()[0])
 
-    # ------------------------------------------------------------ dispositivos
+    # ------------------------------------------------------------ devices
 
     def devices(self):
         if self.kbd is None and CLAUDE_DESKTOP:
-            # Nunca uinput aquí: llegaría al escritorio del usuario.
+            # Never uinput here: it would reach the user's desktop.
             if not self.extension_present:
-                raise RuntimeError("el escritorio de Claude aún no está listo (falta su extensión)")
+                raise RuntimeError("Claude's own desktop is not ready yet (its extension is missing)")
             import shellinput
             self.kbd, self.ptr = shellinput.Keyboard(), shellinput.Pointer()
         if self.kbd is None:
@@ -515,23 +515,23 @@ class Daemon:
                 import uinput
                 self.kbd = uinput.Keyboard()
                 self.ptr = uinput.Pointer()
-                time.sleep(0.4)  # GNOME tarda un poco en adoptar los dispositivos nuevos
+                time.sleep(0.4)  # GNOME takes a moment to pick up new devices
                 self.uinput_error = None
             except PermissionError:
-                self.uinput_error = ("sin permiso para /dev/uinput: ejecuta scripts/permiso-uinput.sh "
-                                     "(pide tu contraseña una vez) y vuelve a intentarlo")
+                self.uinput_error = ("no permission for /dev/uinput: run scripts/permiso-uinput.sh "
+                                     "(asks for your password once) and try again")
                 raise RuntimeError(self.uinput_error)
             except FileNotFoundError:
-                self.uinput_error = "no existe /dev/uinput: ejecuta scripts/permiso-uinput.sh"
+                self.uinput_error = "/dev/uinput does not exist: run scripts/permiso-uinput.sh"
                 raise RuntimeError(self.uinput_error)
         return self.kbd, self.ptr
 
-    # ------------------------------------------------------------ comprobaciones de seguridad
+    # ------------------------------------------------------------ safety checks
 
     def check_sensitive(self, point=None):
         reason = self.a11y.sensitive_reason()
         if reason:
-            raise PermissionError(f"Me niego: {reason}. Eso debe hacerlo el usuario.")
+            raise PermissionError(f"Refused: {reason}. The user must do that.")
         if self.extension_present:
             try:
                 st = self.shell_call("SensitiveState", GLib.Variant("(ii)", tuple(point)) if point else
@@ -540,13 +540,13 @@ class Daemon:
                 st = None
             if st:
                 if st.get("dialogs"):
-                    raise PermissionError("Me niego: hay un diálogo del sistema abierto (%s). Eso debe hacerlo el "
-                                          "usuario." % ", ".join(st["dialogs"]))
+                    raise PermissionError("Refused: a system dialog is open (%s). The user must do "
+                                          "that." % ", ".join(st["dialogs"]))
                 if st.get("point_on_control_bar"):
-                    raise PermissionError("Me niego: ese punto es la barra de control del usuario (pausa/sudo).")
+                    raise PermissionError("Refused: that point is the user's control bar (pause/sudo).")
                 for key in ("focus_wm_class", "point_wm_class"):
                     if (st.get(key) or "").lower() in SENSITIVE_WM:
-                        raise PermissionError(f"Me niego: la ventana es un diálogo de permisos ({st[key]}).")
+                        raise PermissionError(f"Refused: the window is a permission dialog ({st[key]}).")
 
     def check_terminal_prompt(self):
         info = self.a11y.focused_info()
@@ -560,14 +560,14 @@ class Daemon:
         except Exception:
             return
         if PASSWORD_PROMPT.search(tail.split("\n")[-1] if tail else ""):
-            raise PermissionError("Me niego: la terminal está pidiendo una contraseña. Debe escribirla el usuario.")
+            raise PermissionError("Refused: the terminal is asking for a password. The user must type it.")
 
-    # ------------------------------------------------------------ entrada
+    # ------------------------------------------------------------ input
 
     def _norm(self, x, y):
         sw, sh = screen.stage_size()
         if not (0 <= x < sw and 0 <= y < sh):
-            raise ValueError(f"({x}, {y}) está fuera del escritorio ({sw}x{sh})")
+            raise ValueError(f"({x}, {y}) is outside the desktop ({sw}x{sh})")
         import math
         import uinput
         return (min(uinput.ABS_MAX, math.ceil(x * uinput.ABS_MAX / sw)),
@@ -603,7 +603,7 @@ class Daemon:
 
     def cmd_click(self, x, y, button="left", count=1, modifiers=None):
         if button not in ("left", "right", "middle"):
-            raise ValueError("button debe ser left, right o middle")
+            raise ValueError("button must be left, right or middle")
         self.check_sensitive((x, y))
         _, ptr = self.devices()
         self.move(x, y)
@@ -629,7 +629,7 @@ class Daemon:
             steps = max(8, int(float(duration) * 60))
             for i in range(1, steps + 1):
                 if self.paused.is_set():
-                    raise PausedMidway("pausaste a mitad del arrastre (el botón se soltó)")
+                    raise PausedMidway("you paused mid-drag (the button was released)")
                 self.move(round(x1 + (x2 - x1) * i / steps), round(y1 + (y2 - y1) * i / steps))
                 time.sleep(float(duration) / steps)
         finally:
@@ -656,7 +656,7 @@ class Daemon:
 
     def cmd_type(self, text, delay_ms=12):
         if len(text) > 20000:
-            raise ValueError("texto demasiado largo (máx. 20000 caracteres)")
+            raise ValueError("text too long (max. 20000 characters)")
         self.check_sensitive()
         self.check_terminal_prompt()
         self.check_focused_window()
@@ -668,16 +668,16 @@ class Daemon:
         try:
             for i, ch in enumerate(text):
                 if self.paused.is_set():
-                    raise PausedMidway(f"pausaste cuando había escrito {i} de {len(text)} caracteres")
+                    raise PausedMidway(f"you paused after {i} of {len(text)} characters were typed")
                 if i and i % 200 == 0:
                     self.check_sensitive()
                 k = km.for_char(ch)
                 if k:
                     self._tap(k[0], k[1])
                 else:
-                    # Unicode por Ctrl+Shift+U (GTK/IBus): funciona en apps GTK y en la mayoría con IBus.
+                    # Unicode via Ctrl+Shift+U (GTK/IBus): works in GTK apps and most apps with IBus.
                     fallback += 1
-                    # Despacio: si la app acaba de abrirse, su método de entrada tarda en reaccionar.
+                    # Slowly: if the app just opened, its input method is slow to react.
                     self._tap(km.for_char("u")[0], [keys.KEY_LEFTCTRL, keys.KEY_LEFTSHIFT])
                     time.sleep(0.06)
                     for hx in format(ord(ch), "x"):
@@ -693,8 +693,8 @@ class Daemon:
         return {"typed": len(text), "unicode_fallback": fallback, "layout": km.layout}
 
     def _type_by_paste(self, text, km):
-        """Escritorio de Claude: el texto con caracteres que no están en la distribución se pega desde
-        su propio portapapeles (aparte del del usuario), que es más fiable que Ctrl+Shift+U."""
+        """Claude's own desktop: text with characters not in the keyboard layout is pasted from
+        its own clipboard (separate from the user's), which is more reliable than Ctrl+Shift+U."""
         import shellinput
         shellinput.set_clipboard(text)
         time.sleep(0.1)
@@ -705,7 +705,7 @@ class Daemon:
         mods, code = keys.parse_combo(combo)
         self._tap(code, mods)
         time.sleep(0.15)
-        return {"typed": len(text), "method": f"pegado ({combo}) desde el portapapeles del escritorio de Claude",
+        return {"typed": len(text), "method": f"pasted ({combo}) from the clipboard of Claude's own desktop",
                 "layout": km.layout}
 
     def cmd_key(self, keys_combo, repeat=1):
@@ -714,21 +714,21 @@ class Daemon:
         mods, code = keys.parse_combo(keys_combo)
         if code == 119 or (code == keys.keymap().for_char("p")[0] and keys.KEY_LEFTCTRL in mods and
                            keys.KEY_LEFTALT in mods):
-            raise PermissionError("Me niego: esa tecla es el atajo de pausa del usuario.")
+            raise PermissionError("Refused: that key is the user's pause shortcut.")
         if code == keys.NAMED["enter"] or len(mods) == 0:
             self.check_terminal_prompt()
         kbd, _ = self.devices()
         try:
             for _ in range(max(1, min(int(repeat), 50))):
                 if self.paused.is_set():
-                    raise PausedMidway("pausaste a mitad de las pulsaciones")
+                    raise PausedMidway("you paused in the middle of the key presses")
                 self._tap(code, mods)
                 time.sleep(0.03)
         finally:
             kbd.release_all()
         return {"keys": keys_combo, "repeat": repeat}
 
-    # ------------------------------------------------------------ ventanas y apps
+    # ------------------------------------------------------------ windows and apps
 
     def cmd_windows(self):
         if self.extension_present:
@@ -736,12 +736,12 @@ class Daemon:
                 wins = self.shell_call("ListWindows")
                 m = self.allowed_monitor()
                 if m:
-                    return {"source": "extensión", "note": self._limit_msg(m) + " Solo se listan sus ventanas.",
+                    return {"source": "extension", "note": self._limit_msg(m) + " Only its windows are listed.",
                             "windows": [w for w in wins if self.window_allowed(w)]}
-                return {"source": "extensión", "windows": wins}
+                return {"source": "extension", "windows": wins}
             except Exception as e:
-                log(f"la extensión falló en ListWindows: {e}")
-        return {"source": "accesibilidad (sin posiciones; instala la extensión para tenerlas)",
+                log(f"the extension failed in ListWindows: {e}")
+        return {"source": "accessibility (no positions; install the extension to get them)",
                 "windows": self.a11y.windows()}
 
     def cmd_focus_window(self, id=None, title=None, ref=None):
@@ -754,14 +754,14 @@ class Daemon:
                 elif title and title.lower() in (w.get("title") or "").lower():
                     target = target or w
             if not target:
-                raise ValueError("no encontré esa ventana")
+                raise ValueError("window not found")
             if (target.get("wm_class") or "").lower() in SENSITIVE_WM:
-                raise PermissionError("Me niego: es un diálogo de permisos")
+                raise PermissionError("Refused: it is a permission dialog")
             self.check_window(target)
             ok = self.shell_call("FocusWindow", GLib.Variant("(t)", (int(target["id"]),)))
             time.sleep(0.3)
             return {"focused": ok, "window": target}
-        # Sin extensión: reactivar la app (GNOME presenta su ventana) a partir del árbol de accesibilidad.
+        # Without the extension: reactivate the app (GNOME presents its window) from the accessibility tree.
         wins = self.a11y.windows()
         target = None
         for w in wins:
@@ -769,17 +769,17 @@ class Daemon:
                 target = w
                 break
         if not target:
-            raise ValueError("no encontré esa ventana (sin extensión solo puedo buscar por title o ref)")
+            raise ValueError("window not found (without the extension I can only search by title or ref)")
         if target["app"] in a11y_mod.SENSITIVE_APPS:
-            raise PermissionError("Me niego: es un diálogo de permisos")
+            raise PermissionError("Refused: it is a permission dialog")
         info = apps.resolve(target["app"])
         ok = self._activate_via_overview(info, target["app"])
-        return {"focused": ok, "method": "búsqueda de Actividades (Super + nombre + Enter); sin la extensión "
-                "GNOME trae la ventana más reciente de esa app", "app": info.get_id(), "window": target}
+        return {"focused": ok, "method": "Activities search (Super + name + Enter); without the extension "
+                "GNOME brings up that app's most recent window", "app": info.get_id(), "window": target}
 
     def _activate_via_overview(self, info, a11y_app):
-        """Sin extensión, GNOME no deja que un servicio enfoque ventanas; pero sí obedece al teclado:
-        Super abre Actividades, se escribe el nombre de la app y Enter activa su ventana."""
+        """Without the extension, GNOME does not let a service focus windows, but it does obey the keyboard:
+        Super opens Activities, the app name is typed and Enter activates its window."""
         self.check_sensitive()
         km = keys.keymap()
         self._tap(keys.KEY_LEFTMETA)
@@ -800,24 +800,24 @@ class Daemon:
     def cmd_launch(self, app, files=None):
         info = apps.resolve(app)
         if info.get_id().removesuffix(".desktop").lower() in SENSITIVE_WM:
-            raise PermissionError("Me niego a abrir esa aplicación")
+            raise PermissionError("Refused to open that application")
         return {"launched": apps.launch(app, files)}
 
-    # ------------------------------------------------------------ accesibilidad
+    # ------------------------------------------------------------ accessibility
 
     def cmd_a11y_click(self, ref, button="left", count=1):
-        """Clic físico en el centro de un elemento (necesita la extensión para conocer la posición)."""
+        """Physical click at the center of an element (needs the extension to know the position)."""
         if not self.extension_present:
-            raise RuntimeError("necesito la extensión de GNOME Shell para saber dónde está la ventana; "
-                               "usa a11y_action o haz una captura y click con coordenadas")
+            raise RuntimeError("I need the GNOME Shell extension to know where the window is; "
+                               "use a11y_action, or take a screenshot and click with coordinates")
         acc = self.a11y.get(ref)
         ext = self.a11y.extents(acc)
         if not ext:
-            raise ValueError(f"{ref} no tiene posición en pantalla")
+            raise ValueError(f"{ref} has no on-screen position")
         match = self._window_of_ref(ref)
         if not match:
-            raise RuntimeError("no pude relacionar el elemento con una ventana")
-        # GTK4 da las posiciones relativas al marco visible (sin sombra).
+            raise RuntimeError("could not match the element to a window")
+        # GTK4 gives positions relative to the visible frame (without shadow).
         bx, by = match["frame_rect"][:2]
         x = bx + ext[0] + ext[2] // 2
         y = by + ext[1] + ext[3] // 2
@@ -825,22 +825,22 @@ class Daemon:
         res["element"] = self.a11y.describe(acc, with_ref=False)
         return res
 
-    # ------------------------------------------------------------ modo sudo (ayudante root)
+    # ------------------------------------------------------------ sudo mode (root helper)
 
     def root_active(self):
         return self.root is not None and self.root.poll() is None
 
     def root_start(self):
-        """Arranca rootd con pkexec: GNOME muestra su diálogo y el usuario escribe la contraseña."""
+        """Starts rootd with pkexec: GNOME shows its dialog and the user types the password."""
         with self.root_lock:
             if self.root_active():
                 return {"active": True, "already": True}
             p = subprocess.Popen(["pkexec", sys.executable, os.path.join(HERE, "rootd.py")],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  text=True, bufsize=1, start_new_session=True)
-            self.status_text = "Esperando tu contraseña de administrador (diálogo de GNOME)"
+            self.status_text = "Waiting for your administrator password (GNOME dialog)"
             self._emit_props(Status=self.status_text)
-            line = p.stdout.readline()  # bloquea hasta que el usuario autentica o cancela
+            line = p.stdout.readline()  # blocks until the user authenticates or cancels
             try:
                 ready = json.loads(line).get("ready") if line else False
             except ValueError:
@@ -848,11 +848,11 @@ class Daemon:
             if not ready:
                 err = (p.stderr.read() or "").strip()
                 p.wait(timeout=5)
-                self.audit({"evento": "sudo_rechazado", "rc": p.returncode})
-                raise PermissionError("No se activó el modo sudo: el usuario canceló o falló la contraseña "
+                self.audit({"evento": "sudo_rejected", "rc": p.returncode})
+                raise PermissionError("Sudo mode was not enabled: the user cancelled or the password failed "
                                       f"(pkexec rc={p.returncode}{', ' + err[:200] if err else ''}).")
             self.root = p
-            self.audit({"evento": "sudo_activo", "pid": p.pid})
+            self.audit({"evento": "sudo_active", "pid": p.pid})
             self._emit_props(RootActive=True)
             return {"active": True}
 
@@ -862,17 +862,17 @@ class Daemon:
             if p is None:
                 return {"active": False}
             try:
-                p.stdin.close()  # rootd termina al cerrarse su entrada
+                p.stdin.close()  # rootd exits when its stdin is closed
                 p.wait(timeout=10)
             except Exception:
                 pass
-            self.audit({"evento": "sudo_cerrado", "origen": source})
+            self.audit({"evento": "sudo_closed", "origen": source})
             self._emit_props(RootActive=False)
             return {"active": False}
 
     def root_run(self, command, timeout=600):
         if not self.root_active():
-            raise PermissionError("El modo sudo no está activo: usa sudo_start (el usuario escribe su contraseña).")
+            raise PermissionError("Sudo mode is not active: use sudo_start (the user types their password).")
         with self.root_io_lock:
             rid = self.root_next_id
             self.root_next_id += 1
@@ -880,21 +880,21 @@ class Daemon:
             self.root.stdin.flush()
             line = self.root.stdout.readline()
         if not line:
-            self.root_stop("ayudante terminado")
-            raise RuntimeError("el ayudante de root terminó inesperadamente")
+            self.root_stop("helper exited")
+            raise RuntimeError("the root helper exited unexpectedly")
         return json.loads(line)
 
     def mcp_connected(self, delta):
         self.mcp_clients += delta
         if self.mcp_clients <= 0 and self.root_active():
-            # «Dura hasta que la app se cierra»: sin ningún Claude conectado, el modo sudo se cierra.
+            # "Lasts until the app closes": with no Claude connected, sudo mode closes.
             def later():
                 time.sleep(15)
                 if self.mcp_clients <= 0:
-                    self.root_stop("se cerró la app de Claude")
+                    self.root_stop("the Claude app was closed")
             threading.Thread(target=later, daemon=True).start()
 
-    # ------------------------------------------------------------ capturas
+    # ------------------------------------------------------------ screenshots
 
     def _shell_shot_fn(self):
         if not self.extension_present:
@@ -909,7 +909,7 @@ class Daemon:
     def cmd_frame(self):
         shot = self._shell_shot_fn()
         if not shot:
-            raise RuntimeError("el escritorio de Claude aún no está listo")
+            raise RuntimeError("Claude's own desktop is not ready yet")
         path = os.path.join(SHOTS_DIR, "visor.png")
         shot(path)
         return {"path": path, "paused": self.paused.is_set(), "acting": self.acting, "status": self.status_text}
@@ -922,7 +922,7 @@ class Daemon:
         shots, box, label, method, _mons = series.take(SHOTS_DIR, frames, interval, mon, a.get("region"), shot,
                                                        should_stop=self.paused.is_set)
         if len(shots) < 2:
-            raise PausedMidway("pausaste durante la tira de cómic")
+            raise PausedMidway("you paused during the comic strip")
         info = {"label": label, "method": method, "frames": len(shots), "interval_ms": interval,
                 "times": [round(t, 2) for t, _ in shots], "origin": [box[0], box[1]],
                 "screen_size": [box[2] - box[0], box[3] - box[1]], "mode": mode}
@@ -938,7 +938,7 @@ class Daemon:
             info["tile_scale"] = 1 / k
         return info
 
-    # ------------------------------------------------------------ despacho
+    # ------------------------------------------------------------ dispatch
 
     def status(self):
         try:
@@ -952,12 +952,12 @@ class Daemon:
         return {"version": VERSION, "paused": self.paused.is_set(), "acting": self.acting,
                 "extension": self.extension_present, "monitors": mons,
                 "stage": screen.stage_size(mons) if isinstance(mons, list) else None,
-                "uinput": "ok" if self.kbd else (self.uinput_error or "se crea al primer uso"),
+                "uinput": "ok" if self.kbd else (self.uinput_error or "created on first use"),
                 "uinput_access": os.access("/dev/uinput", os.W_OK),
                 "keyboard_layout": layout, "sudo_active": self.root_active(),
                 "screens": self.cfg.get("screens", "all"),
-                "where": "su propio escritorio (aparte; el usuario sigue en el suyo)" if self.where() == "claude"
-                else "el escritorio del usuario", "pointer": self.pointer_pos, "log": LOG_FILE,
+                "where": "Claude's own desktop (separate; the user keeps working on theirs)" if self.where() == "claude"
+                else "the user's desktop", "pointer": self.pointer_pos, "log": LOG_FILE,
                 "screenshots_dir": SHOTS_DIR}
 
     def run_command(self, cmd, a):
@@ -966,12 +966,12 @@ class Daemon:
             allowed = self.allowed_monitor()
             if allowed:
                 if mon not in (None, "all") and int(mon) != allowed["index"]:
-                    raise PermissionError("Ese monitor no es tuyo. " + self._limit_msg(allowed))
+                    raise PermissionError("That monitor is not yours. " + self._limit_msg(allowed))
                 r = a.get("region")
                 if r:
                     if not (self._inside(allowed, r["x"], r["y"]) and
                             self._inside(allowed, r["x"] + r["width"] - 1, r["y"] + r["height"] - 1)):
-                        raise PermissionError("Esa región sale de tu pantalla. " + self._limit_msg(allowed))
+                        raise PermissionError("That region goes outside your screen. " + self._limit_msg(allowed))
                 else:
                     mon = allowed["index"]
             elif mon is None and not a.get("region") and self.pointer_pos:
@@ -1016,7 +1016,7 @@ class Daemon:
         if cmd == "a11y_action":
             self.check_sensitive()
             if a11y_mod.is_password(self.a11y.get(a["ref"])) and a.get("action") not in (None, "focus"):
-                raise PermissionError("Me niego: es un campo de contraseña")
+                raise PermissionError("Refused: it is a password field")
             return self.a11y.do_action(a["ref"], a.get("action"))
         if cmd == "a11y_focus":
             self.check_sensitive()
@@ -1028,10 +1028,10 @@ class Daemon:
         if cmd == "a11y_set_text":
             self.check_sensitive()
             if self.a11y.element_app(a["ref"]) in a11y_mod.SENSITIVE_APPS:
-                raise PermissionError("Me niego: es un diálogo de permisos")
+                raise PermissionError("Refused: it is a permission dialog")
             return {"ok": self.a11y.set_text(a["ref"], a["text"])}
         if cmd in ("sudo_start", "sudo_run", "sudo_stop") and CLAUDE_DESKTOP:
-            raise PermissionError("El modo sudo no está en el escritorio de Claude: usa el servidor desktop-control.")
+            raise PermissionError("Sudo mode is not available on Claude's own desktop: use the desktop-control server.")
         if cmd == "sudo_start":
             return self.root_start()
         if cmd == "sudo_run":
@@ -1040,7 +1040,7 @@ class Daemon:
             return self.root_stop("Claude")
         if cmd == "focused":
             return {"focused": self.a11y.focused_info()}
-        raise ValueError(f"orden desconocida: {cmd}")
+        raise ValueError(f"unknown command: {cmd}")
 
     def handle(self, req, client):
         cmd = req.get("cmd")
@@ -1052,32 +1052,32 @@ class Daemon:
             if cmd == "status":
                 return {"ok": True, "result": self.status()}
             if cmd == "pause":
-                self.set_paused(True, source=f"cliente {client}")
+                self.set_paused(True, source=f"client {client}")
                 return {"ok": True, "result": {"paused": True}}
             if cmd == "frame":
-                # Imagen para el visor del escritorio de Claude: no cuenta como acción ni se registra.
+                # Image for the viewer of Claude's own desktop: not counted as an action and not logged.
                 return {"ok": True, "result": self.cmd_frame()}
             if cmd == "log":
                 n = int(a.get("lines", 30))
                 with open(LOG_FILE) as f:
                     return {"ok": True, "result": {"lines": f.read().splitlines()[-n:]}}
             if self.paused.is_set():
-                # En pausa no se falla: se espera a que el usuario reanude.
+                # While paused, don't fail: wait for the user to resume.
                 waited = self.wait_resume(client)
                 entry["espera_pausa_s"] = waited
                 if cmd in INPUT_CMDS or cmd in ("sudo_run", "sudo_start"):
                     raise PermissionError(RESUMED_MSG)
             if self.where() == "claude" and cmd not in self.LOCAL_CMDS:
-                # El usuario eligió que Claude trabaje en su propio escritorio.
+                # The user chose to have Claude work on Claude's own desktop.
                 resp = self.forward(req, client)
-                entry.update(ok=resp.get("ok"), destino="escritorio de Claude", ms=int((time.time() - t0) * 1000))
+                entry.update(ok=resp.get("ok"), destino="Claude's own desktop", ms=int((time.time() - t0) * 1000))
                 if not resp.get("ok"):
                     entry["error"] = resp.get("error")
                 return resp
             self.begin_action(f"{cmd} {json.dumps(summary, ensure_ascii=False)[:80]}")
             try:
                 if cmd in ("screenshot", "series", "sudo_start", "sudo_run", "sudo_stop"):
-                    # Fuera del hilo principal: la respuesta del portal llega por el bucle principal.
+                    # Off the main thread: the portal response arrives through the main loop.
                     result = self.run_command(cmd, a)
                 else:
                     result = self._in_main(lambda: self.run_command(cmd, a))
@@ -1089,8 +1089,8 @@ class Daemon:
             return {"ok": True, "result": result}
         except PausedMidway as e:
             waited = self.wait_resume(client)
-            msg = (f"Interrumpido: {e}. Se reanudó tras {waited} s de pausa; la pantalla pudo cambiar. "
-                   "Toma una captura nueva antes de seguir.")
+            msg = (f"Interrupted: {e}. Resumed after {waited} s of pause; the screen may have changed. "
+                   "Take a new screenshot before continuing.")
             entry.update(ok=False, error=msg, ms=int((time.time() - t0) * 1000))
             return {"ok": False, "error": msg}
         except Exception as e:
@@ -1103,7 +1103,7 @@ class Daemon:
                 self.audit(entry)
 
     def _in_main(self, fn, timeout=180):
-        """Ejecuta fn en el hilo principal (AT-SPI no es seguro entre hilos), de una en una."""
+        """Runs fn on the main thread (AT-SPI is not thread-safe), one at a time."""
         done = threading.Event()
         box = {}
 
@@ -1116,12 +1116,12 @@ class Daemon:
             return False
         GLib.idle_add(run)
         if not done.wait(timeout):
-            raise RuntimeError("la acción tardó demasiado")
+            raise RuntimeError("the action took too long")
         if "e" in box:
             raise box["e"]
         return box["r"]
 
-    # ------------------------------------------------------------ servidor
+    # ------------------------------------------------------------ server
 
     def serve(self):
         if os.path.exists(SOCK_PATH):
@@ -1129,7 +1129,7 @@ class Daemon:
                 s = socket.socket(socket.AF_UNIX)
                 s.connect(SOCK_PATH)
                 s.close()
-                log("ya hay un daemon escuchando; salgo")
+                log("a daemon is already listening; exiting")
                 sys.exit(0)
             except OSError:
                 os.unlink(SOCK_PATH)
@@ -1150,11 +1150,11 @@ class Daemon:
                             break
                         ok_token = hmac.compare_digest(str(req.get("token", "")), daemon.cfg["token"])
                         if ok_token and not is_mcp and str(req.get("client", "")).startswith("mcp"):
-                            # Cuenta los Claude conectados: el modo sudo se cierra cuando no queda ninguno.
+                            # Count connected Claude clients: sudo mode closes when none remain.
                             is_mcp = True
                             daemon.mcp_connected(+1)
                         if not ok_token:
-                            resp = {"ok": False, "error": "token incorrecto"}
+                            resp = {"ok": False, "error": "wrong token"}
                         else:
                             req["_peer_pid"] = pid
                             resp = daemon.handle(req, req.get("client") or f"pid {pid}")
@@ -1179,12 +1179,12 @@ class Daemon:
         if a11y_mod.bus_available():
             self.a11y.start_focus_tracking()
         else:
-            log("no hay bus de accesibilidad: funciones a11y desactivadas hasta que vuelva")
-        self.audit({"evento": "inicio", "version": VERSION, "pid": os.getpid()})
-        log(f"escuchando en {SOCK_PATH}")
+            log("no accessibility bus: a11y features disabled until it returns")
+        self.audit({"evento": "start", "version": VERSION, "pid": os.getpid()})
+        log(f"listening on {SOCK_PATH}")
 
         def stop(*_):
-            self.audit({"evento": "fin"})
+            self.audit({"evento": "stop"})
             for dev in (self.kbd, self.ptr):
                 try:
                     dev and dev.release_all()
@@ -1193,7 +1193,7 @@ class Daemon:
                     pass
             if self.panel and self.panel.poll() is None:
                 self.panel.terminate()
-            self.root_stop("fin del daemon")
+            self.root_stop("daemon stopping")
             try:
                 os.unlink(SOCK_PATH)
             except OSError:

@@ -1,26 +1,26 @@
 #!/bin/bash
-# Escritorio de Claude: un GNOME aparte (sin pantalla física) con su propio ratón y teclado.
-# Lo arranca el servicio claude-desktop-control-escritorio.service. No toca el escritorio del usuario.
+# Claude's desktop: a separate GNOME (no physical display) with its own mouse and keyboard.
+# Started by claude-desktop-control-escritorio.service. Does not touch the user's desktop.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -z "${CDC_INNER:-}" ]; then
-  # Guardamos el escritorio real (para el visor) y entramos en un bus de sesión propio.
+  # Save the real desktop (for the viewer) and enter a dedicated session bus.
   export CDC_REAL_WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" CDC_REAL_DISPLAY="${DISPLAY:-}"
   export CDC_REAL_DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}"
   unset WAYLAND_DISPLAY DISPLAY
   export CDC_INNER=1
-  # Bus de sesión propio con servicios aislados: nada de lo que se arranque dentro debe pisar los
-  # sockets ni los datos de la sesión real (accesibilidad, llavero, portales, indexador, dconf...).
+  # Dedicated session bus with isolated services: nothing started inside may clobber the real
+  # session's sockets or data (accessibility, keyring, portals, indexer, dconf...).
   RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-desktop-control-escritorio"
   mkdir -p -m 700 "$RUN" "$RUN/servicios" "$RUN/rt"
   rm -f "$RUN/servicios/"*.service
-  # Accesibilidad: su propio bus, en una carpeta privada (no en /run/user/UID/at-spi/bus).
+  # Accessibility: its own bus, in a private folder (not /run/user/UID/at-spi/bus).
   cat > "$RUN/servicios/org.a11y.Bus.service" <<EOF
 [D-BUS Service]
 Name=org.a11y.Bus
 Exec=/usr/bin/env XDG_RUNTIME_DIR=$RUN/rt /usr/libexec/at-spi-bus-launcher
 EOF
-  # Servicios que comparten datos o sockets con la sesión real: desactivados aquí dentro.
+  # Services that share data or sockets with the real session: disabled in here.
   for name in org.freedesktop.secrets org.gnome.keyring org.gnome.keyring.PrivatePrompter \
       org.gnome.keyring.SystemPrompter org.freedesktop.impl.portal.Secret org.freedesktop.portal.Desktop \
       org.freedesktop.portal.Documents org.freedesktop.portal.Tracker org.freedesktop.portal.IBus \
@@ -60,11 +60,11 @@ gnome-shell --headless --wayland --no-x11 --virtual-monitor "$SIZE" --wayland-di
 SHELL_PID=$!
 trap 'kill $SHELL_PID 2>/dev/null' EXIT
 if ! gdbus wait --session --timeout 60 local.ClaudeDesktopControl.Shell; then
-  echo "el escritorio de Claude no arrancó (¿extensión desactivada?)" >&2
+  echo "Claude's desktop did not start (extension disabled?)" >&2
   exit 1
 fi
-# Las apps (también las que se abren por D-Bus) deben ir al escritorio de Claude, nunca al del usuario.
-# Ojo: sin --systemd, para no cambiar el entorno de la sesión real.
+# Apps (including those launched via D-Bus) must go to Claude's desktop, never the user's.
+# Note: no --systemd, so the real session's environment is not changed.
 dbus-update-activation-environment WAYLAND_DISPLAY=$WL GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland DISPLAY=
 export WAYLAND_DISPLAY=$WL GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export CDC_DESKTOP=claude

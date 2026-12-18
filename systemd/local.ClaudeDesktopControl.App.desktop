@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Claude Linux Desktop
-Comment=Enciende o apaga el control de tu computadora por Claude
+Comment=Turn Claude's control of your computer on or off
 Exec=/usr/bin/python3 @ROOT@/daemon/panel.py
 Icon=local.ClaudeDesktopControl.App
 Terminal=false

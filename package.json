@@ -1,25 +1,23 @@
 {
   "name": "claude-linux-desktop",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
-  "description": "Deja que Claude use tu escritorio Linux (GNOME en Wayland). No oficial.",
+  "description": "Let Claude Code use your Linux desktop (GNOME on Wayland). Unofficial.",
   "type": "module",
   "bin": {
-    "claude-linux-desktop-mcp": "dist/server.mjs"
+    "claude-linux-desktop-mcp": "server/index.js"
   },
   "scripts": {
     "start": "node server/index.js",
     "daemon": "python3 daemon/cdcd.py",
-    "test:e2e": "node scripts/test-e2e.mjs",
-    "build": "esbuild server/index.js --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.mjs --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\""
+    "test:e2e": "node scripts/test-e2e.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "license": "MIT",
-  "devDependencies": {
+  "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "esbuild": "^0.25.0",
     "zod": "^4.6.7"
   }
 }

@@ -1,14 +1,14 @@
-"""Dispositivos virtuales de teclado y puntero mediante /dev/uinput (sin dependencias).
+"""Virtual keyboard and pointer devices via /dev/uinput (no dependencies).
 
-El puntero es *absoluto* (como la tableta de una máquina virtual): GNOME lo mapea a
-todo el escritorio, así que basta con convertir coordenadas de pantalla al rango 0..65535.
+The pointer is *absolute* (like a virtual machine's tablet): GNOME maps it to the whole
+desktop, so screen coordinates just need converting to the 0..65535 range.
 """
 import fcntl
 import os
 import struct
 import time
 
-# ioctl de linux/uinput.h
+# ioctls from linux/uinput.h
 UI_DEV_CREATE = 0x5501
 UI_DEV_DESTROY = 0x5502
 UI_DEV_SETUP = 0x405C5503
@@ -30,7 +30,7 @@ ABS_MAX = 65535
 
 KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_LEFTALT, KEY_LEFTMETA, KEY_RIGHTALT = 29, 42, 56, 125, 100
 
-_EVENT = struct.Struct("llHHi")  # struct input_event en 64 bits
+_EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit
 
 
 class _Device:
@@ -67,7 +67,7 @@ class Keyboard(_Device):
             for code in range(1, 249):
                 fcntl.ioctl(fd, UI_SET_KEYBIT, code)
 
-        super().__init__("Claude Desktop Control teclado", setup)
+        super().__init__("Claude Desktop Control keyboard", setup)
         self.down = set()
 
     def press(self, code):
@@ -98,11 +98,11 @@ class Pointer(_Device):
                 # struct uinput_abs_setup { u16 code; (pad); input_absinfo {value,min,max,fuzz,flat,res} }
                 fcntl.ioctl(fd, UI_ABS_SETUP, struct.pack("Hxxiiiiii", axis, 0, 0, ABS_MAX, 0, 0, 0))
 
-        super().__init__("Claude Desktop Control puntero", setup)
+        super().__init__("Claude Desktop Control pointer", setup)
         self.buttons_down = set()
 
     def move_abs(self, nx, ny):
-        """nx, ny en 0..ABS_MAX."""
+        """nx, ny in 0..ABS_MAX."""
         self.emit(EV_ABS, ABS_X, int(nx), sync=False)
         self.emit(EV_ABS, ABS_Y, int(ny))
 
@@ -112,7 +112,7 @@ class Pointer(_Device):
         (self.buttons_down.add if down else self.buttons_down.discard)(code)
 
     def scroll(self, dx, dy):
-        # dy > 0 = hacia abajo (convención de pantalla); el kernel usa positivo = arriba.
+        # dy > 0 = down (screen convention); the kernel uses positive = up.
         for _ in range(abs(int(dy))):
             v = -1 if dy > 0 else 1
             self.emit(EV_REL, REL_WHEEL, v, sync=False)

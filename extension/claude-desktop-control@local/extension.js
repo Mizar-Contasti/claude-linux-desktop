@@ -1,10 +1,10 @@
-// Claude Desktop Control — extensión de GNOME Shell.
+// Claude Linux Desktop — GNOME Shell extension.
 //
-// 1. Interruptor en la barra superior para pausar o permitir que Claude controle el escritorio,
-//    con un indicador rojo mientras actúa. Habla con el daemon por D-Bus (local.ClaudeDesktopControl).
-// 2. Expone en el bus de sesión (local.ClaudeDesktopControl.Shell) la lista de ventanas con su
-//    posición, enfocar una ventana y si hay un diálogo del sistema abierto (contraseñas, permisos).
-//    No ejecuta código arbitrario ni mueve nada por su cuenta.
+// 1. Top-bar switch to pause or allow Claude to control the desktop, with a red indicator
+//    while it acts. Talks to the daemon over D-Bus (local.ClaudeDesktopControl).
+// 2. Exposes on the session bus (local.ClaudeDesktopControl.Shell) the window list with
+//    positions, focusing a window, and whether a system dialog is open (passwords, permissions).
+//    It never runs arbitrary code or moves anything on its own.
 
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
@@ -42,7 +42,7 @@ const DaemonIface = `<node>
 </node>`;
 const DaemonProxy = Gio.DBusProxy.makeProxyWrapper(DaemonIface);
 
-// Índice (de Main.layoutManager) del monitor elegido para Claude, o -1 si puede usar todos.
+// Index (in Main.layoutManager) of the monitor chosen for Claude, or -1 if it may use all of them.
 function allowedMonitorIndex(connector) {
     if (!connector || connector === 'all')
         return -1;
@@ -57,7 +57,7 @@ function playSound(name, description) {
     try {
         global.display.get_sound_player().play_from_theme(name, description, null);
     } catch (e) {
-        console.warn(`[claude-desktop-control] sin sonido: ${e}`);
+        console.warn(`[claude-desktop-control] no sound: ${e}`);
     }
 }
 
@@ -116,8 +116,8 @@ function sleepMs(ms) {
     }));
 }
 
-// Solo en el «escritorio de Claude» (un gnome-shell aparte arrancado con CDC_CLAUDE_DESKTOP=1):
-// ratón y teclado virtuales propios de ese escritorio, que no tocan el puntero del usuario.
+// Only on "Claude's desktop" (a separate gnome-shell started with CDC_CLAUDE_DESKTOP=1):
+// that desktop's own virtual mouse and keyboard, which never touch the user's pointer.
 const IS_CLAUDE_DESKTOP = GLib.getenv('CDC_CLAUDE_DESKTOP') === '1';
 const INPUT_PATH = '/local/ClaudeDesktopControl/Input';
 const InputIface = `<node>
@@ -141,7 +141,7 @@ class InputService {
     _check(invocation) {
         const owner = this._ext.daemonOwner();
         if (!owner || owner !== invocation.get_sender())
-            throw new Error('solo el daemon puede usar el ratón y el teclado del escritorio de Claude');
+            throw new Error('only the daemon may use the mouse and keyboard of Claude\'s desktop');
     }
 
     _wrap(invocation, fn) {
@@ -168,7 +168,7 @@ class InputService {
             down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED));
     }
 
-    // Portapapeles del escritorio de Claude (no es el del usuario): para pegar texto con acentos.
+    // Clipboard of Claude's desktop (not the user's): used to paste text with accents.
     SetClipboardAsync([text], invocation) {
         this._wrap(invocation, () => St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text));
     }
@@ -190,19 +190,19 @@ class ShellService {
         this._ext = ext;
     }
 
-    // Captura silenciosa (sin destello ni sonido) del escritorio completo. Solo la acepta del
-    // daemon (dueño de local.ClaudeDesktopControl) y solo escribe en su carpeta de capturas.
+    // Silent full-desktop screenshot (no flash, no sound). Only accepted from the daemon
+    // (owner of local.ClaudeDesktopControl) and only written to its capture folder.
     async ScreenshotAsync(params, invocation) {
         const [path, includeCursor] = params;
         try {
             const owner = this._ext.daemonOwner();
             if (!owner || owner !== invocation.get_sender())
-                throw new Error('solo el daemon de Claude Desktop Control puede pedir capturas');
+                throw new Error('only the Claude Linux Desktop daemon may request screenshots');
             const file = Gio.File.new_for_path(path);
             const parent = file.get_parent();
             if (!parent || parent.get_path() !== CAPTURE_DIR || !path.endsWith('.png') || path.includes('/../'))
-                throw new Error('ruta de captura no permitida');
-            // El borde y la etiqueta de «Claude está usando tu computadora» no salen en la captura.
+                throw new Error('screenshot path not allowed');
+            // The border and the "Claude is using your computer" label are left out of the screenshot.
             const hidden = this._ext.overlayHideForCapture();
             if (hidden)
                 await sleepMs(60);
@@ -236,11 +236,11 @@ class ShellService {
     }
 
     SensitiveState(x, y) {
-        // Diálogos modales del propio GNOME Shell: contraseña de administrador (polkit), llavero,
-        // contraseñas de red, cerrar sesión, permisos de snaps…
+        // GNOME Shell's own modal dialogs: admin password (polkit), keyring,
+        // network passwords, log out, snap permissions...
         const dialogs = Main.layoutManager.modalDialogGroup.get_children()
             .filter(a => a.visible)
-            .map(a => a.constructor?.name ?? 'diálogo');
+            .map(a => a.constructor?.name ?? 'dialog');
         const focus = global.display.get_focus_window();
         let point = null;
         if (x >= 0 && y >= 0) {
@@ -269,8 +269,8 @@ class ShellService {
     }
 }
 
-// Borde de color alrededor de cada monitor y etiqueta «Claude está usando tu computadora»
-// mientras Claude actúa. No es reactiva: los clics pasan a las ventanas de debajo.
+// Colored border around each monitor and a "Claude is using your computer" label
+// while Claude acts. Not reactive: clicks go through to the windows below.
 class Overlay {
     constructor() {
         this._actors = [];
@@ -295,7 +295,7 @@ class Overlay {
                 style_class: 'cdc-glow', reactive: false,
                 x: m.x, y: m.y, width: m.width, height: m.height,
             }));
-            const banner = new St.Label({text: 'Claude está usando tu computadora', style_class: 'cdc-banner', reactive: false});
+            const banner = new St.Label({text: 'Claude is using your computer', style_class: 'cdc-banner', reactive: false});
             this._add(banner);
             const top = m.index === Main.layoutManager.primaryIndex ? Main.panel.height : 0;
             const place = () => banner.set_position(m.x + Math.floor((m.width - banner.width) / 2), m.y + top + 12);
@@ -350,19 +350,19 @@ class Overlay {
     }
 }
 
-// Barra de control abajo en el centro: estado, Pausa/Reanudar y «Cerrar sudo».
-// Claude no puede pulsarla (el daemon rechaza clics sobre ella).
+// Control bar at the bottom center: status, Pause/Resume and "End sudo".
+// Claude can't click it (the daemon rejects clicks on it).
 const ControlBar = GObject.registerClass(
 class ControlBar extends St.BoxLayout {
     _init(ext) {
         super._init({style_class: 'cdc-bar', reactive: true, vertical: false, visible: false});
         this._ext = ext;
         this._label = new St.Label({text: '', style_class: 'cdc-bar-label', y_align: Clutter.ActorAlign.CENTER});
-        this._pause = new St.Button({label: 'Pausar', style_class: 'cdc-bar-button', can_focus: false});
+        this._pause = new St.Button({label: 'Pause', style_class: 'cdc-bar-button', can_focus: false});
         this._pause.connect('clicked', () => ext.togglePaused());
-        this._sudo = new St.Button({label: 'Cerrar sudo', style_class: 'cdc-bar-button cdc-bar-sudo', can_focus: false});
+        this._sudo = new St.Button({label: 'End sudo', style_class: 'cdc-bar-button cdc-bar-sudo', can_focus: false});
         this._sudo.connect('clicked', () => ext.stopRoot());
-        this._hint = new St.Label({text: 'Pausa / Ctrl+Alt+P', style_class: 'cdc-bar-hint', y_align: Clutter.ActorAlign.CENTER});
+        this._hint = new St.Label({text: 'Pause key / Ctrl+Alt+P', style_class: 'cdc-bar-hint', y_align: Clutter.ActorAlign.CENTER});
         for (const c of [this._label, this._pause, this._sudo, this._hint])
             this.add_child(c);
         Main.layoutManager.addTopChrome(this, {affectsStruts: false, trackFullscreen: false});
@@ -384,12 +384,12 @@ class ControlBar extends St.BoxLayout {
         if (!show)
             return;
         if (state.paused) {
-            this._label.text = '⏸  En pausa: Claude espera a que reanudes';
-            this._pause.label = 'Reanudar';
+            this._label.text = '⏸  Paused: Claude is waiting for you to resume';
+            this._pause.label = 'Resume';
             this.add_style_class_name('cdc-bar-paused');
         } else {
-            this._label.text = '●  Claude está usando tu computadora';
-            this._pause.label = 'Pausar';
+            this._label.text = '●  Claude is using your computer';
+            this._pause.label = 'Pause';
             this.remove_style_class_name('cdc-bar-paused');
         }
         this._sudo.visible = state.root;
@@ -411,8 +411,8 @@ class ControlBar extends St.BoxLayout {
     }
 });
 
-// Mientras Claude maneja el escritorio, su propia ventana se hace pequeña en la esquina inferior derecha;
-// al terminar (15 s sin acciones) o al pausar recupera su tamaño y posición.
+// While Claude drives the desktop, its own window shrinks to the bottom-right corner;
+// when it finishes (15 s without actions) or is paused, the window gets its size and position back.
 class ClaudeWindowShrinker {
     constructor() {
         this._saved = new Map();
@@ -449,7 +449,7 @@ class ClaudeWindowShrinker {
                 if (s.maximized)
                     w.maximize();
             } catch {
-                // la ventana se cerró mientras tanto
+                // the window was closed in the meantime
             }
         }
         this._saved.clear();
@@ -470,33 +470,33 @@ class Indicator extends PanelMenu.Button {
         this.menu.addMenuItem(this._switch);
         this._status = new PopupMenu.PopupMenuItem('…', {reactive: false});
         this.menu.addMenuItem(this._status);
-        // ¿Dónde trabaja Claude? En tu escritorio o en el suyo propio (no aplica dentro de ese escritorio).
-        this._whereMenu = new PopupMenu.PopupSubMenuMenuItem('Claude trabaja en: tu escritorio');
+        // Where does Claude work? On your desktop or on its own (not shown inside that desktop).
+        this._whereMenu = new PopupMenu.PopupSubMenuMenuItem('Claude works on: your desktop');
         this._whereItems = {};
-        for (const [value, label] of [['usuario', 'Tu escritorio (tu ratón y tus pantallas)'],
-            ['claude', 'Su propio escritorio (tú sigues con lo tuyo)']]) {
+        for (const [value, label] of [['usuario', 'Your desktop (your mouse and screens)'],
+            ['claude', 'Its own desktop (you keep working)']]) {
             const item = new PopupMenu.PopupMenuItem(label);
             item.connect('activate', () => ext.setWhere(value));
             this._whereMenu.menu.addMenuItem(item);
             this._whereItems[value] = item;
         }
-        this._viewItem = new PopupMenu.PopupMenuItem('Ver lo que hace en su escritorio');
+        this._viewItem = new PopupMenu.PopupMenuItem('Watch its desktop');
         this._viewItem.connect('activate', () => ext.openApp());
         if (!IS_CLAUDE_DESKTOP) {
             this.menu.addMenuItem(this._whereMenu);
             this.menu.addMenuItem(this._viewItem);
         }
-        this._screensMenu = new PopupMenu.PopupSubMenuMenuItem('Pantallas de Claude: las dos');
+        this._screensMenu = new PopupMenu.PopupSubMenuMenuItem("Claude's screens: both");
         this.menu.addMenuItem(this._screensMenu);
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 this._fillScreens();
         });
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._sudoItem = new PopupMenu.PopupMenuItem('Cerrar modo sudo (root)');
+        this._sudoItem = new PopupMenu.PopupMenuItem('End sudo mode (root)');
         this._sudoItem.connect('activate', () => ext.stopRoot());
         this.menu.addMenuItem(this._sudoItem);
-        const log = new PopupMenu.PopupMenuItem('Ver registro de acciones');
+        const log = new PopupMenu.PopupMenuItem('View action log');
         log.connect('activate', () => ext.openLog());
         this.menu.addMenuItem(log);
     }
@@ -512,24 +512,24 @@ class Indicator extends PanelMenu.Button {
                 item.connect('activate', () => this._ext.setScreens(value));
                 sub.addMenuItem(item);
             };
-            add(mons.length > 1 ? `Las ${mons.length === 2 ? 'dos' : mons.length}` : 'Todas', 'all');
+            add(mons.length > 1 ? (mons.length === 2 ? 'Both' : `All ${mons.length}`) : 'All', 'all');
             const sorted = [...mons].sort((a, b) => a.x - b.x || a.y - b.y);
             sorted.forEach((m, i) => {
-                const where = mons.length === 2 ? (i === 0 ? 'izquierda' : 'derecha') : `n.º ${i + 1}`;
-                add(`Solo la de la ${where} (${m.connector})`, m.connector);
+                const where = mons.length === 2 ? (i === 0 ? 'the left one' : 'the right one') : `no. ${i + 1}`;
+                add(`Only ${where} (${m.connector})`, m.connector);
             });
         });
     }
 
     _screensLabel(value) {
         if (!value || value === 'all')
-            return 'Pantallas de Claude: todas';
-        return `Pantallas de Claude: solo ${value}`;
+            return "Claude's screens: all";
+        return `Claude's screens: only ${value}`;
     }
 
     update(state) {
         const own = state.where === 'claude';
-        this._whereMenu.label.text = own ? 'Claude trabaja en: su propio escritorio' : 'Claude trabaja en: tu escritorio';
+        this._whereMenu.label.text = own ? 'Claude works on: its own desktop' : 'Claude works on: your desktop';
         for (const [value, item] of Object.entries(this._whereItems))
             item.setOrnament(value === state.where ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
         this._viewItem.visible = own && state.running;
@@ -542,7 +542,7 @@ class Indicator extends PanelMenu.Button {
         if (!state.running) {
             this.add_style_class_name('cdc-off');
             this._icon.icon_name = 'input-mouse-symbolic';
-            this._status.label.text = 'El servicio de Claude no está en marcha';
+            this._status.label.text = "Claude's service isn't running";
             this._switch.setSensitive(false);
             return;
         }
@@ -551,15 +551,15 @@ class Indicator extends PanelMenu.Button {
         if (state.paused) {
             this.add_style_class_name('cdc-paused');
             this._icon.icon_name = 'media-playback-pause-symbolic';
-            this._status.label.text = 'En pausa: Claude no puede ver ni tocar nada';
+            this._status.label.text = "Paused: Claude can't see or touch anything";
         } else if (state.acting) {
             this.add_style_class_name('cdc-acting');
             this._icon.icon_name = 'input-mouse-symbolic';
-            this._status.label.text = state.status || 'Actuando';
+            this._status.label.text = state.status || 'Working';
         } else {
             this.add_style_class_name('cdc-idle');
             this._icon.icon_name = 'input-mouse-symbolic';
-            this._status.label.text = 'Activo, en espera';
+            this._status.label.text = 'On, waiting';
         }
     }
 });
@@ -655,7 +655,7 @@ export default class ClaudeDesktopControlExtension extends Extension {
         this._updateSession(state);
     }
 
-    // «Sesión» de computer use: empieza con la primera acción y termina tras 15 s sin acciones.
+    // Computer-use "session": starts with the first action and ends after 15 s without actions.
     _updateSession(state) {
         if (this._sessionTimer && (state.acting || state.paused || !state.running)) {
             GLib.source_remove(this._sessionTimer);
@@ -664,13 +664,13 @@ export default class ClaudeDesktopControlExtension extends Extension {
         if (state.running && state.acting && !state.paused) {
             if (!this._inSession) {
                 this._inSession = true;
-                playSound('device-added', 'Claude empieza a usar la computadora');
+                playSound('device-added', 'Claude starts using the computer');
                 this._shrinker.shrink();
             }
         } else if (!state.running) {
             this._endSession();
         } else if (state.paused) {
-            // En pausa te devolvemos tu ventana de Claude, pero la barra sigue para reanudar.
+            // While paused, give back your Claude window, but keep the bar so you can resume.
             this._shrinker.restore();
         } else if (this._inSession && !this._sessionTimer) {
             this._sessionTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 15, () => {
@@ -685,7 +685,7 @@ export default class ClaudeDesktopControlExtension extends Extension {
 
     _endSession() {
         if (this._inSession)
-            playSound('complete', 'Claude terminó de usar la computadora');
+            playSound('complete', 'Claude finished using the computer');
         this._inSession = false;
         this._shrinker?.restore();
         if (this._bar && this._lastState)
@@ -709,24 +709,24 @@ export default class ClaudeDesktopControlExtension extends Extension {
     setWhere(value) {
         this._proxy?.SetWhereRemote(value, (_res, error) => {
             if (error)
-                Main.notify('Claude Linux Desktop', `No pude cambiarlo: ${error.message}`);
+                Main.notify('Claude Linux Desktop', `Couldn't change it: ${error.message}`);
             this._refresh();
         });
     }
 
-    // Ventana con la vista en directo del escritorio de Claude.
+    // Window with the live view of Claude's desktop.
     openApp() {
         try {
             Gio.DesktopAppInfo.new('local.ClaudeDesktopControl.App.desktop')?.launch([], null);
         } catch (e) {
-            Main.notify('Claude Linux Desktop', `No pude abrir la vista: ${e.message}`);
+            Main.notify('Claude Linux Desktop', `Couldn't open the view: ${e.message}`);
         }
     }
 
     setScreens(value) {
         this._proxy?.SetScreensRemote(value, (_res, error) => {
             if (error)
-                Main.notify('Claude Linux Desktop', `No pude cambiar las pantallas: ${error.message}`);
+                Main.notify('Claude Linux Desktop', `Couldn't change the screens: ${error.message}`);
             this._refresh();
         });
     }
@@ -739,17 +739,17 @@ export default class ClaudeDesktopControlExtension extends Extension {
     stopRoot() {
         this._proxy?.StopRootRemote((_res, error) => {
             if (error)
-                Main.notify('Claude Linux Desktop', `No pude cerrar el modo sudo: ${error.message}`);
+                Main.notify('Claude Linux Desktop', `Couldn't end sudo mode: ${error.message}`);
         });
     }
 
-    // Atajos globales para pausar/reanudar: tecla Pausa y Ctrl+Alt+P.
+    // Global shortcuts to pause/resume: Pause key and Ctrl+Alt+P.
     _grabHotkeys() {
         this._accels = [];
         for (const accel of ['Pause', '<Control><Alt>p']) {
             const id = global.display.grab_accelerator(accel, Meta.KeyBindingFlags.NONE);
             if (id === Meta.KeyBindingAction.NONE) {
-                console.warn(`[claude-desktop-control] no pude reservar el atajo ${accel}`);
+                console.warn(`[claude-desktop-control] couldn't grab shortcut ${accel}`);
                 continue;
             }
             Main.wm.allowKeybinding(Meta.external_binding_name_for_action(id), Shell.ActionMode.ALL);
@@ -785,7 +785,7 @@ export default class ClaudeDesktopControlExtension extends Extension {
         } else if (!state.running || state.paused) {
             this._overlay.setVisible(false);
         } else {
-            // Entre una acción y la siguiente no parpadea: se oculta tras 2,5 s sin actividad.
+            // No flicker between actions: hides after 2.5 s without activity.
             this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2500, () => {
                 this._hideTimer = 0;
                 this._overlay?.setVisible(false);
@@ -811,7 +811,7 @@ export default class ClaudeDesktopControlExtension extends Extension {
             return;
         this._proxy.SetPausedRemote(paused, (_res, error) => {
             if (error)
-                Main.notify('Claude Linux Desktop', `No pude cambiar el interruptor: ${error.message}`);
+                Main.notify('Claude Linux Desktop', `Couldn't change the switch: ${error.message}`);
             this._refresh();
         });
     }
@@ -822,7 +822,7 @@ export default class ClaudeDesktopControlExtension extends Extension {
         try {
             Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), null);
         } catch (e) {
-            Main.notify('Claude Linux Desktop', `No pude abrir el registro: ${e.message}`);
+            Main.notify('Claude Linux Desktop', `Couldn't open the log: ${e.message}`);
         }
     }
 }

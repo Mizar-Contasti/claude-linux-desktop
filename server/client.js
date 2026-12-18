@@ -1,4 +1,4 @@
-// Cliente del daemon local (socket Unix + token). Arranca el daemon si no está en marcha.
+// Client for the local daemon (Unix socket + token). Starts the daemon if it is not running.
 
 import fs from "node:fs";
 import net from "node:net";
@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 export const ROOT = path.resolve(HERE, "..");
-// CDC_DESKTOP=claude → «escritorio de Claude» (GNOME aparte con su propio ratón), en vez del escritorio del usuario.
+// CDC_DESKTOP=claude → "Claude's desktop" (a separate GNOME session with its own mouse) instead of the user's desktop.
 export const CLAUDE_DESKTOP = process.env.CDC_DESKTOP === "claude";
 const BASE_CONFIG = path.join(os.homedir(), ".config", "claude-desktop-control");
 const CONFIG_DIR = process.env.CDC_CONFIG_DIR || (CLAUDE_DESKTOP ? path.join(BASE_CONFIG, "escritorio") : BASE_CONFIG);
@@ -29,19 +29,19 @@ function sleep(ms) {
 export function startDaemon() {
   if (CLAUDE_DESKTOP) {
     const r = spawnSync("systemctl", ["--user", "start", "claude-desktop-control-escritorio.service"], { encoding: "utf8" });
-    if (r.status !== 0) throw new Error(`no pude abrir el escritorio de Claude: ${r.stderr || r.stdout}`);
+    if (r.status !== 0) throw new Error(`could not open Claude's desktop: ${r.stderr || r.stdout}`);
     return "systemd";
   }
-  // 1) servicio de systemd del usuario (instalado con scripts/instalar.sh)
+  // 1) systemd user service (installed by scripts/instalar.sh)
   let r = spawnSync("systemctl", ["--user", "start", "claude-desktop-control.service"], { encoding: "utf8" });
   if (r.status === 0) return "systemd";
-  // 2) sin servicio instalado: unidad temporal, fuera del árbol de procesos de Claude
+  // 2) no service installed: transient unit, outside Claude's process tree
   r = spawnSync(
     "systemd-run",
     ["--user", "--unit=claude-desktop-control-tmp", "--collect", "--quiet", "python3", path.join(ROOT, "daemon", "cdcd.py")],
     { encoding: "utf8" },
   );
-  if (r.status !== 0) throw new Error(`no pude arrancar el daemon: ${r.stderr || r.stdout}`);
+  if (r.status !== 0) throw new Error(`could not start the daemon: ${r.stderr || r.stdout}`);
   return "systemd-run";
 }
 
@@ -73,7 +73,7 @@ export class DaemonClient {
           startDaemon();
           started = true;
         }
-        if (i === 39) throw new Error(`el daemon no responde en ${SOCK_PATH}: ${e.message}`);
+        if (i === 39) throw new Error(`daemon not responding at ${SOCK_PATH}: ${e.message}`);
         await sleep(250);
       }
     }
@@ -98,15 +98,15 @@ export class DaemonClient {
       }
     });
     const fail = (err) => {
-      for (const p of this.pending.values()) p({ ok: false, error: `conexión con el daemon perdida: ${err}` });
+      for (const p of this.pending.values()) p({ ok: false, error: `lost connection to the daemon: ${err}` });
       this.pending.clear();
       this.sock = null;
     };
-    this.sock.on("close", () => fail("cerrada"));
+    this.sock.on("close", () => fail("closed"));
     this.sock.on("error", (e) => fail(e.message));
   }
 
-  // Sin límite de tiempo por defecto: si el usuario pausa, la orden espera a que reanude.
+  // No timeout by default: if the user pauses, the command waits until they resume.
   async call(cmd, args = {}, timeoutMs = 0) {
     await this.connect();
     const id = this.nextId++;
@@ -114,7 +114,7 @@ export class DaemonClient {
       const t = timeoutMs
         ? setTimeout(() => {
             this.pending.delete(id);
-            resolve({ ok: false, error: "el daemon tardó demasiado" });
+            resolve({ ok: false, error: "the daemon took too long" });
           }, timeoutMs)
         : null;
       this.pending.set(id, (m) => {

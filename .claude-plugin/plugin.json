@@ -1,8 +1,8 @@
 {
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "linux-desktop",
-  "version": "0.1.1",
-  "description": "Deja que Claude use tu escritorio Linux (GNOME en Wayland): capturas, ratón, teclado, ventanas y accesibilidad, con interruptor de encendido/apagado en la barra superior. No oficial.",
+  "version": "0.2.0",
+  "description": "Let Claude use your Linux desktop (GNOME on Wayland): screenshots, mouse, keyboard, windows and accessibility tree, with an on/off switch in the top bar. Unofficial.",
   "keywords": [
     "linux",
     "gnome",

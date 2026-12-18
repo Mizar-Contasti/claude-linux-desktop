@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Ayudante con permisos de root para Claude Desktop Control.
+"""Root helper for Claude Desktop Control.
 
-Lo arranca el daemon con `pkexec` (el usuario escribe su contraseña en el diálogo de GNOME) y solo
-atiende órdenes por su entrada estándar, que es una tubería privada del daemon: ningún otro programa
-puede hablarle. Termina en cuanto esa tubería se cierra (el daemon lo cierra al pulsar «Cerrar sudo»,
-al cerrarse la app de Claude o al apagarse el daemon).
+The daemon starts it with `pkexec` (the user types their password in the GNOME dialog) and it only
+accepts commands on its standard input, a private pipe from the daemon: no other program can talk
+to it. It exits as soon as that pipe closes (the daemon closes it when "Close sudo" is pressed,
+when the Claude app closes, or when the daemon shuts down).
 
-Protocolo: una línea JSON por orden {"id", "command", "timeout"} → {"id", "rc", "stdout", "stderr"}.
-Cada orden queda también en /var/log/claude-desktop-control-root.log.
+Protocol: one JSON line per command {"id", "command", "timeout"} → {"id", "rc", "stdout", "stderr"}.
+Every command is also logged to /var/log/claude-desktop-control-root.log.
 """
 import json
 import os
@@ -31,7 +31,7 @@ def log(entry):
 
 def main():
     if os.geteuid() != 0:
-        print(json.dumps({"error": "rootd debe ejecutarse como root (pkexec)"}), flush=True)
+        print(json.dumps({"error": "rootd must run as root (pkexec)"}), flush=True)
         return 1
     user = os.environ.get("PKEXEC_UID", "?")
     log({"evento": "inicio", "pkexec_uid": user, "pid": os.getpid()})
@@ -51,7 +51,7 @@ def main():
                                timeout=timeout, env=env, cwd="/root", start_new_session=True)
             rc, out, err = p.returncode, p.stdout, p.stderr
         except subprocess.TimeoutExpired as e:
-            rc, out, err = 124, e.stdout or b"", (e.stderr or b"") + f"\n[cortado tras {timeout} s]".encode()
+            rc, out, err = 124, e.stdout or b"", (e.stderr or b"") + f"\n[killed after {timeout} s]".encode()
         out_s = out.decode("utf-8", "replace")
         err_s = err.decode("utf-8", "replace")
         log({"orden": cmd, "rc": rc, "s": round(time.time() - t0, 1)})

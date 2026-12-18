@@ -1,4 +1,4 @@
-"""Monitores (Mutter DisplayConfig) y capturas (portal Screenshot de xdg-desktop-portal)."""
+"""Monitors (Mutter DisplayConfig) and screenshots (xdg-desktop-portal Screenshot portal)."""
 import base64
 import io
 import os
@@ -15,7 +15,7 @@ PORTAL_PATH = "/org/freedesktop/portal/desktop"
 
 
 def monitors():
-    """Lista de monitores lógicos: [{index, x, y, width, height, scale, primary, connector}]."""
+    """List of logical monitors: [{index, x, y, width, height, scale, primary, connector}]."""
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     res = bus.call_sync("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
                         "org.gnome.Mutter.DisplayConfig", "GetCurrentState", None, None, 0, 5000, None)
@@ -46,7 +46,7 @@ def stage_size(mons=None):
 
 
 def _portal_screenshot(timeout=20):
-    """Pide una captura no interactiva al portal. Devuelve la ruta del PNG que crea GNOME."""
+    """Request a non-interactive screenshot from the portal. Returns the path of the PNG GNOME creates."""
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     sender = bus.get_unique_name()[1:].replace(".", "_")
     token = "cdc%d_%d" % (os.getpid(), int(time.time() * 1000))
@@ -64,33 +64,33 @@ def _portal_screenshot(timeout=20):
                       GLib.Variant("(sa{sv})", ("", {"handle_token": GLib.Variant("s", token),
                                                      "interactive": GLib.Variant("b", False)})),
                       None, 0, timeout * 1000, None)
-        # La señal llega por el bucle principal de GLib (que corre en otro hilo).
+        # The signal arrives via the GLib main loop (running in another thread).
         if not done.wait(timeout):
-            raise RuntimeError("el portal de capturas no respondió")
+            raise RuntimeError("the screenshot portal did not respond")
     finally:
         bus.signal_unsubscribe(sub)
     code, data = result["r"]
     if code != 0:
-        raise RuntimeError("el portal rechazó la captura (código %d)" % code)
+        raise RuntimeError("the portal rejected the screenshot (code %d)" % code)
     return urllib.parse.unquote(urllib.parse.urlparse(data["uri"]).path)
 
 
 def grab(save_dir, shell_shot=None, keep=10):
-    """Captura todo el escritorio. Devuelve (imagen PIL, ruta, método)."""
+    """Capture the whole desktop. Returns (PIL image, path, method)."""
     t0 = time.time()
     os.makedirs(save_dir, mode=0o700, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     full_path = os.path.join(save_dir, f"captura-{stamp}-{int(t0 * 1000) % 1000:03d}.png")
     method = "portal"
     if shell_shot:
-        # Extensión de GNOME Shell: sin destello ni sonido.
+        # GNOME Shell extension: no flash or sound.
         try:
             shell_shot(full_path)
-            method = "extensión (silenciosa)"
+            method = "extension (silent)"
         except Exception as e:  # noqa: BLE001
-            method = f"portal (la extensión falló: {e})"
-    if not method.startswith("extensión"):
-        # Portal Screenshot: GNOME hace un destello. La guarda en ~/Imágenes; la movemos aquí.
+            method = f"portal (extension failed: {e})"
+    if not method.startswith("extension"):
+        # Screenshot portal: GNOME flashes the screen. It saves to ~/Pictures; we move it here.
         src = _portal_screenshot()
         if os.path.getmtime(src) >= t0 - 2:
             shutil.move(src, full_path)
@@ -104,23 +104,23 @@ def grab(save_dir, shell_shot=None, keep=10):
 
 
 def target_box(mons, monitor=None, region=None):
-    """Caja (x1, y1, x2, y2) en px de pantalla y su descripción."""
+    """Box (x1, y1, x2, y2) in screen px and its description."""
     sw, sh = stage_size(mons)
     if region:
-        return (region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"]), "región"
+        return (region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"]), "region"
     if monitor == "all":
-        return (0, 0, sw, sh), "todo el escritorio"
+        return (0, 0, sw, sh), "whole desktop"
     if monitor is None:
         m = next((m for m in mons if m["primary"]), mons[0])
     else:
         if not (0 <= int(monitor) < len(mons)):
-            raise ValueError(f"monitor {monitor} no existe (hay {len(mons)})")
+            raise ValueError(f"monitor {monitor} does not exist (there are {len(mons)})")
         m = mons[int(monitor)]
     return (m["x"], m["y"], m["x"] + m["width"], m["y"] + m["height"]), f"monitor {m['index']} ({m['connector']})"
 
 
 def crop_screen(img, box, mons):
-    """Recorta una caja en px de pantalla de la captura completa (tiene en cuenta el escalado)."""
+    """Crop a box in screen px from the full screenshot (accounts for scaling)."""
     factor = img.width / stage_size(mons)[0]
     return img.crop(tuple(round(v * factor) for v in box))
 
@@ -140,10 +140,10 @@ def png_b64(img):
 
 
 def capture(save_dir, monitor=None, region=None, max_size=1568, keep=10, shell_shot=None):
-    """Hace una captura y la recorta/escala.
+    """Take a screenshot and crop/scale it.
 
-    monitor: índice, "all" o None (= principal). region: dict x,y,width,height en px de pantalla.
-    Devuelve dict con png_base64, path, origin (x,y de pantalla), scale (px de pantalla por px de imagen).
+    monitor: index, "all" or None (= primary). region: dict x,y,width,height in screen px.
+    Returns a dict with png_base64, path, origin (screen x,y), scale (screen px per image px).
     """
     img, full_path, method = grab(save_dir, shell_shot, keep)
     mons = monitors()
@@ -163,7 +163,7 @@ def capture(save_dir, monitor=None, region=None, max_size=1568, keep=10, shell_s
 
 
 def _prune(folder, keep, max_age=3600):
-    """Guarda solo las últimas `keep` capturas y ninguna de más de una hora (pueden tener datos privados)."""
+    """Keep only the last `keep` screenshots and none older than an hour (they may contain private data)."""
     files = sorted(f for f in os.listdir(folder) if f.startswith("captura-"))
     now = time.time()
     old = [f for f in files if now - os.path.getmtime(os.path.join(folder, f)) > max_age]

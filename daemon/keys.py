@@ -1,8 +1,8 @@
-"""Traduce texto y atajos a códigos de tecla evdev según la distribución activa de GNOME.
+"""Translate text and shortcuts into evdev key codes for the active GNOME keyboard layout.
 
-Usa libxkbcommon (ctypes) para saber qué tecla y qué modificadores producen cada carácter
-en la distribución configurada (por ejemplo «us», «es», «latam»). Los caracteres que no
-existen en la distribución se escriben con Ctrl+Shift+U + código hexadecimal (IBus/GTK).
+Uses libxkbcommon (ctypes) to find which key and modifiers produce each character in the
+configured layout (e.g. "us", "es", "latam"). Characters missing from the layout are typed
+with Ctrl+Shift+U + hex code (IBus/GTK).
 """
 import ctypes
 import ctypes.util
@@ -41,7 +41,7 @@ _xkb.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
 
 KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_LEFTALT, KEY_LEFTMETA, KEY_RIGHTALT = 29, 42, 56, 125, 100
 
-# Teclas con nombre (independientes de la distribución): código evdev.
+# Named keys (layout-independent): evdev code.
 NAMED = {
     "esc": 1, "escape": 1, "backspace": 14, "tab": 15, "enter": 28, "return": 28, "space": 57,
     "capslock": 58, "home": 102, "up": 103, "pageup": 104, "page_up": 104, "left": 105, "right": 106,
@@ -56,7 +56,7 @@ MODIFIERS = {
 
 
 def current_layout():
-    """Primera fuente de entrada xkb de GNOME → (layout, variant)."""
+    """First GNOME xkb input source → (layout, variant)."""
     try:
         out = subprocess.run(["gsettings", "get", "org.gnome.desktop.input-sources", "sources"],
                              capture_output=True, text=True, timeout=3).stdout
@@ -77,12 +77,12 @@ class Keymap:
         names = _RuleNames(b"evdev", b"pc105", layout.encode(), variant.encode(), b"")
         km = _xkb.xkb_keymap_new_from_names(ctx, ctypes.byref(names), 0)
         if not km:
-            raise RuntimeError(f"distribución de teclado desconocida: {layout} {variant}")
+            raise RuntimeError(f"unknown keyboard layout: {layout} {variant}")
         idx = lambda n: _xkb.xkb_keymap_mod_get_index(km, n)
         shift, lvl3, mod5 = idx(b"Shift"), idx(b"LevelThree"), idx(b"Mod5")
         bit = lambda i: (1 << i) if i < 32 else 0
         mask_shift, mask_l3 = bit(shift), bit(lvl3) | bit(mod5)
-        self.table = {}  # keysym -> (evdev_code, [modificadores evdev])
+        self.table = {}  # keysym -> (evdev_code, [evdev modifiers])
         for kc in range(_xkb.xkb_keymap_min_keycode(km), _xkb.xkb_keymap_max_keycode(km) + 1):
             if _xkb.xkb_keymap_num_layouts_for_key(km, kc) == 0:
                 continue
@@ -115,7 +115,7 @@ class Keymap:
         return self.table.get(_xkb.xkb_utf32_to_keysym(ord(ch)))
 
     def for_name(self, name):
-        """Tecla de un atajo: nombre conocido, carácter o nombre de keysym (p. ej. «plus»)."""
+        """Shortcut key: known name, character, or keysym name (e.g. "plus")."""
         low = name.lower()
         if low in NAMED:
             return (NAMED[low], [])
@@ -137,24 +137,24 @@ def keymap():
 
 
 def parse_combo(combo):
-    """«ctrl+shift+t» → ([modificadores evdev], tecla evdev)."""
+    """"ctrl+shift+t" → ([evdev modifiers], evdev key)."""
     parts = [p.strip() for p in combo.replace(" ", "").split("+")]
-    # «ctrl++» → la tecla es «+»
+    # "ctrl++" → the key is "+"
     if combo.endswith("++"):
         parts = [p for p in parts if p] + ["+"]
     parts = [p for p in parts if p]
     if not parts:
-        raise ValueError("atajo vacío")
+        raise ValueError("empty shortcut")
     mods = []
     for p in parts[:-1]:
         if p.lower() not in MODIFIERS:
-            raise ValueError(f"modificador desconocido: {p}")
+            raise ValueError(f"unknown modifier: {p}")
         mods.append(MODIFIERS[p.lower()])
     last = parts[-1]
     if last.lower() in MODIFIERS:
         return mods, MODIFIERS[last.lower()]
     k = keymap().for_name(last)
     if not k:
-        raise ValueError(f"tecla desconocida en la distribución actual: {last}")
+        raise ValueError(f"unknown key in the current layout: {last}")
     code, extra = k
     return mods + [m for m in extra if m not in mods], code

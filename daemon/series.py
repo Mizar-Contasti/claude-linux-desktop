@@ -1,9 +1,9 @@
-"""«Tira de cómic»: varias capturas seguidas devueltas juntas para ver movimiento o animaciones.
+""""Comic strip": several consecutive screenshots returned together to see motion or animations.
 
-Dos formatos:
-- «grid»: todos los cuadros en UNA imagen (cuadrícula numerada con su tiempo). Cuesta como una captura.
-- «cambios»: el primer cuadro reducido y, de cada cuadro siguiente, solo el recorte de la zona que cambió
-  (a resolución real hasta cierto tamaño). Más detalle, más imágenes.
+Two modes:
+- "grid": all frames in ONE image (numbered grid with timestamps). Costs the same as one screenshot.
+- "cambios" (changes): the first frame downscaled and, for each later frame, only a crop of the area that
+  changed (at full resolution up to a size limit). More detail, more images.
 """
 import math
 import time
@@ -32,7 +32,7 @@ def _label(img, text, size=18):
 
 
 def take(save_dir, frames=6, interval_ms=500, monitor=None, region=None, shell_shot=None, should_stop=None):
-    """Toma los cuadros. Devuelve (lista de (t, imagen recortada), caja, etiqueta, método, monitores)."""
+    """Take the frames. Returns (list of (t, cropped image), box, label, method, monitors)."""
     mons = screen.monitors()
     box, label = screen.target_box(mons, monitor, region)
     shots = []
@@ -71,15 +71,15 @@ def grid(shots, max_size=1568):
 
 
 def changes(shots, box, max_size=1568, crop_max=900, threshold=24, max_crops=8):
-    """Primer cuadro completo (reducido) + recortes de lo que cambió entre cuadros consecutivos."""
+    """Full first frame (downscaled) + crops of what changed between consecutive frames."""
     out = []
     first_t, first = shots[0]
     first_small = screen.fit(first.convert("RGB"), max_size)
-    _label(first_small, f"1  +{first_t:.2f}s  (completo)")
-    out.append({"frame": 1, "t": round(first_t, 2), "kind": "completo", "image": first_small,
+    _label(first_small, f"1  +{first_t:.2f}s  (full)")
+    out.append({"frame": 1, "t": round(first_t, 2), "kind": "full", "image": first_small,
                 "zone": [box[0], box[1], box[2] - box[0], box[3] - box[1]],
                 "scale": first.size[0] / first_small.size[0]})
-    factor = 1.0  # px de imagen por px de pantalla (ya recortado)
+    factor = 1.0  # image px per screen px (already cropped)
     prev = first.convert("L")
     for i, (t, img) in enumerate(shots[1:], start=2):
         cur = img.convert("L")
@@ -87,7 +87,7 @@ def changes(shots, box, max_size=1568, crop_max=900, threshold=24, max_crops=8):
         bbox = diff.getbbox()
         prev = cur
         if not bbox:
-            out.append({"frame": i, "t": round(t, 2), "kind": "sin cambios"})
+            out.append({"frame": i, "t": round(t, 2), "kind": "unchanged"})
             continue
         pad = 16
         x1, y1, x2, y2 = (max(0, bbox[0] - pad), max(0, bbox[1] - pad),
@@ -96,14 +96,14 @@ def changes(shots, box, max_size=1568, crop_max=900, threshold=24, max_crops=8):
         _label(crop, f"{i}  +{t:.2f}s", size=14)
         zone = [box[0] + round(x1 / factor), box[1] + round(y1 / factor), round((x2 - x1) / factor),
                 round((y2 - y1) / factor)]
-        out.append({"frame": i, "t": round(t, 2), "kind": "cambio", "image": crop, "zone": zone,
+        out.append({"frame": i, "t": round(t, 2), "kind": "changed", "image": crop, "zone": zone,
                     "scale": (x2 - x1) / crop.size[0]})
-    # Limita el número de imágenes (cada una cuesta tokens): se quedan las de mayor zona cambiada.
-    imgs = [o for o in out if o.get("image") is not None and o["kind"] == "cambio"]
+    # Cap the number of images (each costs tokens): keep those with the largest changed area.
+    imgs = [o for o in out if o.get("image") is not None and o["kind"] == "changed"]
     if len(imgs) > max_crops:
         keep = sorted(imgs, key=lambda o: o["zone"][2] * o["zone"][3], reverse=True)[:max_crops]
         for o in imgs:
             if o not in keep:
                 o.pop("image")
-                o["kind"] = "cambio (recorte omitido por límite)"
+                o["kind"] = "changed (crop omitted due to limit)"
     return out

@@ -1,4 +1,4 @@
-"""Buscar y abrir aplicaciones instaladas (.desktop)."""
+"""Find and launch installed applications (.desktop)."""
 import os
 import re
 import secrets
@@ -35,7 +35,7 @@ def search(query, limit=15):
 
 
 def resolve(app):
-    """Acepta un id («org.gnome.TextEditor.desktop»), un id sin .desktop o un nombre («Editor de texto»)."""
+    """Accepts an id ("org.gnome.TextEditor.desktop"), an id without .desktop, or a name ("Text Editor")."""
     for cand in (app, app + ".desktop"):
         info = _info(cand)
         if info:
@@ -43,14 +43,14 @@ def resolve(app):
     hits = search(app, limit=1)
     if hits:
         return _info(hits[0]["id"])
-    raise ValueError(f"no encontré ninguna aplicación que coincida con {app!r}")
+    raise ValueError(f"no application matches {app!r}")
 
 
 def launch(app, files=None):
-    """Abre la app en su propio «scope» de systemd, independiente del daemon.
+    """Launch the app in its own systemd scope, independent of the daemon.
 
-    Así, si el daemon se para o se reinicia, las apps abiertas siguen vivas (y nunca quedan
-    procesos huérfanos colgando de la sesión de Claude).
+    That way, if the daemon stops or restarts, open apps keep running (and no orphaned
+    processes are left hanging off Claude's session).
     """
     info = resolve(app)
     app_id = info.get_id()

@@ -1,5 +1,5 @@
 [Unit]
-Description=Claude Desktop Control (daemon local de control del escritorio para Claude Code)
+Description=Claude Desktop Control (local desktop-control daemon for Claude Code)
 PartOf=graphical-session.target
 After=graphical-session.target
 

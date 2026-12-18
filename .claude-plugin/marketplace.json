@@ -8,11 +8,11 @@
     {
       "name": "linux-desktop",
       "source": "./",
-      "description": "Deja que Claude use tu escritorio Linux (GNOME en Wayland), con interruptor de encendido/apagado. No oficial.",
+      "description": "Let Claude use your Linux desktop (GNOME on Wayland), with an on/off switch. Unofficial.",
       "author": {
         "name": "Mizar-Contasti"
       }
     }
   ],
-  "description": "Plugin para que Claude Code use tu escritorio Linux (GNOME en Wayland). No oficial."
+  "description": "Claude Code plugin to use your Linux desktop (GNOME on Wayland). Unofficial."
 }

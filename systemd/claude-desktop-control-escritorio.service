@@ -1,5 +1,5 @@
 [Unit]
-Description=Escritorio de Claude (GNOME aparte con su propio ratón y teclado)
+Description=Claude's desktop (separate GNOME with its own mouse and keyboard)
 PartOf=graphical-session.target
 After=graphical-session.target claude-desktop-control.service
 

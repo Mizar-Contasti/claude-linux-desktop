@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""App «Claude Linux Desktop»: lo mínimo, en una ventana.
+""""Claude Linux Desktop" app: the essentials, in one window.
 
-1. Un interruptor: encendido (Claude puede usar la computadora) o apagado (no puede hacer nada).
-2. Dónde trabaja Claude: en el escritorio del usuario o en su propio escritorio aparte
-   (con su propio ratón y teclado). En el segundo caso se ve aquí en directo lo que hace.
+1. A switch: on (Claude can use the computer) or off (it can't do anything).
+2. Where Claude works: on the user's desktop or on its own separate desktop
+   (with its own mouse and keyboard). In the latter case you watch it live here.
 
-Lo demás (pantallas permitidas, registro de acciones) va en el menú ☰. «Cerrar sudo» aparece solo
-mientras el modo sudo está activo. Una sola instancia: abrirla otra vez la trae al frente.
+Everything else (allowed screens, action log) is in the ☰ menu. "End sudo mode" only shows
+while sudo mode is active. Single instance: opening it again brings it to the front.
 """
 import json
 import os
@@ -43,7 +43,7 @@ CSS = b"""
 
 
 class DeskClient:
-    """Pide al escritorio de Claude la imagen para mostrarla (solo mirar)."""
+    """Asks Claude's desktop for the image to display (view only)."""
 
     def __init__(self):
         self.sock = None
@@ -63,7 +63,7 @@ class DeskClient:
             line = ""
         if not line:
             self.close()
-            raise ConnectionError("arrancando…")
+            raise ConnectionError("starting…")
         r = json.loads(line)
         if not r.get("ok"):
             raise RuntimeError(r.get("error"))
@@ -86,7 +86,7 @@ class Window(Gtk.ApplicationWindow):
         prov.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(self.get_screen(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-        # Barra de título con el menú de lo secundario.
+        # Title bar with the menu for secondary options.
         bar = Gtk.HeaderBar(show_close_button=True, title="Claude Linux Desktop")
         self.set_titlebar(bar)
         self.menu_btn = Gtk.MenuButton()
@@ -100,39 +100,39 @@ class Window(Gtk.ApplicationWindow):
         box.set_size_request(340, -1)
         outer.pack_start(box, False, False, 0)
 
-        # 1. Encendido / apagado
+        # 1. On / off
         row = Gtk.Box(spacing=12)
-        self.big = Gtk.Label(label="Apagado", xalign=0)
+        self.big = Gtk.Label(label="Off", xalign=0)
         self.big.get_style_context().add_class("cdc-big")
         row.pack_start(self.big, True, True, 0)
         self.switch = Gtk.Switch(valign=Gtk.Align.CENTER)
         self.switch.connect("state-set", self.on_switch)
         row.pack_end(self.switch, False, False, 0)
         box.pack_start(row, False, False, 0)
-        self.status = Gtk.Label(label="Conectando…", xalign=0.5)
+        self.status = Gtk.Label(label="Connecting…", xalign=0.5)
         self.status.set_line_wrap(True)
         self.status.set_max_width_chars(42)
         self.status.get_style_context().add_class("cdc-status")
         box.pack_start(self.status, False, False, 0)
 
-        # 2. Dónde trabaja
-        q = Gtk.Label(label="¿Dónde trabaja Claude?", xalign=0)
+        # 2. Where it works
+        q = Gtk.Label(label="Where does Claude work?", xalign=0)
         q.get_style_context().add_class("cdc-q")
         box.pack_start(q, False, False, 6)
-        self.r_mine = Gtk.RadioButton.new_with_label(None, "En mi escritorio (usa mi ratón y mis pantallas)")
+        self.r_mine = Gtk.RadioButton.new_with_label(None, "Your desktop (your mouse and screens)")
         self.r_own = Gtk.RadioButton.new_with_label_from_widget(
-            self.r_mine, "En su propio escritorio (yo sigo con lo mío)")
+            self.r_mine, "Its own desktop (you keep working)")
         for r in (self.r_mine, self.r_own):
             r.connect("toggled", self.on_where)
             box.pack_start(r, False, False, 0)
 
-        self.sudo_btn = Gtk.Button(label="Cerrar modo sudo (root activo)")
+        self.sudo_btn = Gtk.Button(label="End sudo mode (root active)")
         self.sudo_btn.get_style_context().add_class("destructive-action")
         self.sudo_btn.connect("clicked", self.on_stop_root)
         self.sudo_btn.set_no_show_all(True)
         box.pack_end(self.sudo_btn, False, False, 0)
 
-        # Vista en directo del escritorio de Claude
+        # Live view of Claude's desktop
         self.view = Gtk.Image()
         self.view_box = Gtk.EventBox()
         self.view_box.get_style_context().add_class("cdc-view")
@@ -155,11 +155,11 @@ class Window(Gtk.ApplicationWindow):
     def _build_menu(self):
         pop = Gtk.Popover()
         mbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        mbox.pack_start(Gtk.Label(label="Pantallas que puede usar en mi escritorio:", xalign=0), False, False, 0)
+        mbox.pack_start(Gtk.Label(label="Screens it can use on your desktop:", xalign=0), False, False, 0)
         self.screens = Gtk.ComboBoxText()
         self.screens.connect("changed", self.on_screens)
         mbox.pack_start(self.screens, False, False, 0)
-        log = Gtk.ModelButton(text="Ver registro de acciones")
+        log = Gtk.ModelButton(text="View action log")
         log.connect("clicked", self.on_log)
         mbox.pack_start(log, False, False, 0)
         mbox.show_all()
@@ -193,12 +193,12 @@ class Window(Gtk.ApplicationWindow):
         self.switch.set_active(on)
         self.switch.set_state(on)
         self.updating = False
-        self.big.set_label("Encendido" if on else "Apagado")
+        self.big.set_label("On" if on else "Off")
 
     def refresh(self):
         if not self.running():
             self.set_switch(False)
-            self.status.set_text("Apagado: Claude no puede usar la computadora")
+            self.status.set_text("Off: Claude can't use your computer")
             self.set_view(False)
             return
         paused = self.prop("Paused", False)
@@ -213,14 +213,14 @@ class Window(Gtk.ApplicationWindow):
         sctx.remove_class("cdc-acting")
         self.set_switch(not paused)
         if paused:
-            self.status.set_text("Claude no puede ver ni tocar nada")
+            self.status.set_text("Claude can't see or touch anything")
         else:
             if acting and where != "claude":
                 sctx.add_class("cdc-acting")
-                self.status.set_text("● Claude está usando tu computadora")
+                self.status.set_text("● Claude is using your computer")
             else:
-                self.status.set_text("Claude puede usar " + ("su propio escritorio" if where == "claude"
-                                                             else "tu computadora"))
+                self.status.set_text("Claude can use " + ("its own desktop" if where == "claude"
+                                                          else "your computer"))
         self.set_view(where == "claude")
 
     def set_view(self, on):
@@ -239,7 +239,7 @@ class Window(Gtk.ApplicationWindow):
         if not self.running():
             if on:
                 subprocess.Popen(["systemctl", "--user", "start", MAIN_UNIT])
-                self.status.set_text("Encendiendo…")
+                self.status.set_text("Turning on…")
             return True
         self.call("SetPaused", GLib.Variant("(b)", (not on,)))
         self.refresh()
@@ -256,10 +256,10 @@ class Window(Gtk.ApplicationWindow):
             return
         mons = json.loads(res.unpack()[0])
         self.screens.remove_all()
-        self.screens.append("all", "Las dos" if len(mons) == 2 else "Todas")
+        self.screens.append("all", "Both" if len(mons) == 2 else "All")
         for i, m in enumerate(sorted(mons, key=lambda m: (m["x"], m["y"]))):
-            where = ("izquierda" if i == 0 else "derecha") if len(mons) == 2 else f"n.º {i + 1}"
-            self.screens.append(m["connector"], f"Solo la de la {where}")
+            where = ("the left one" if i == 0 else "the right one") if len(mons) == 2 else f"no. {i + 1}"
+            self.screens.append(m["connector"], f"Only {where}")
         self.screens.set_active_id(self.prop("Screens", "all") or "all")
 
     def on_screens(self, combo):
@@ -274,7 +274,7 @@ class Window(Gtk.ApplicationWindow):
         path = self.prop("LogPath", os.path.expanduser("~/.local/state/claude-desktop-control/acciones.log"))
         subprocess.Popen(["gnome-text-editor", "--new-window", path], start_new_session=True)
 
-    # ---------------------------------------------------------------- vista en directo
+    # ---------------------------------------------------------------- live view
 
     def frames(self):
         while self.alive:
@@ -286,7 +286,7 @@ class Window(Gtk.ApplicationWindow):
                 r = self.desk.frame()
                 GLib.idle_add(self.show_frame, r)
             except Exception:
-                GLib.idle_add(self.status.set_text, "Abriendo su escritorio… (tarda unos segundos)")
+                GLib.idle_add(self.status.set_text, "Opening its desktop… (takes a few seconds)")
                 time.sleep(1)
             time.sleep(max(0.05, FRAME_INTERVAL - (time.time() - t0)))
 
@@ -301,8 +301,8 @@ class Window(Gtk.ApplicationWindow):
         except GLib.Error:
             pass
         if not r["paused"]:
-            self.status.set_text("● Claude está trabajando en su escritorio" if r["acting"]
-                                 else "Claude puede usar su propio escritorio")
+            self.status.set_text("● Claude is working on its desktop" if r["acting"]
+                                 else "Claude can use its own desktop")
         return False
 
 

@@ -1,11 +1,11 @@
-"""Ratón y teclado del «escritorio de Claude»: en vez de uinput (que llega al escritorio del usuario),
-los eventos van a la extensión del gnome-shell aparte, que los inyecta solo en ese escritorio."""
+"""Mouse and keyboard for "Claude's desktop": instead of uinput (which reaches the user's desktop),
+events go to the extension in the separate gnome-shell, which injects them only into that desktop."""
 from gi.repository import Gio, GLib
 
 NAME = "local.ClaudeDesktopControl.Shell"
 PATH = "/local/ClaudeDesktopControl/Input"
 IFACE = "local.ClaudeDesktopControl.Input"
-# Mutter traduce los números de botón de Clutter (1 izquierdo, 2 central, 3 derecho) a evdev.
+# Mutter maps Clutter button numbers (1 left, 2 middle, 3 right) to evdev.
 BUTTONS = {"left": 1, "middle": 2, "right": 3}
 
 
@@ -32,7 +32,7 @@ class Keyboard:
 
 
 class Pointer:
-    """Coordenadas directas en píxeles lógicos del escritorio de Claude."""
+    """Direct coordinates in logical pixels of Claude's desktop."""
 
     def __init__(self):
         self.down = set()

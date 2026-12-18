@@ -1,7 +1,7 @@
-"""Árbol de accesibilidad (AT-SPI) de las aplicaciones.
+"""Accessibility tree (AT-SPI) of applications.
 
-Regla de seguridad: los campos con rol «password text» nunca se leen ni se escriben.
-Su contenido se muestra como «[campo de contraseña]» y cualquier acción de escritura se rechaza.
+Safety rule: fields with the "password text" role are never read or written.
+Their content is shown as "[password field]" and any write action is refused.
 """
 import os
 import threading
@@ -19,7 +19,7 @@ INTERACTIVE_ROLES = {
     "radio menu item", "menu", "combo box", "entry", "text", "password text", "link", "page tab",
     "slider", "spin button", "list item", "tree item", "table cell", "button", "switch", "toggle switch",
     "terminal", "document text", "editbar", "search entry"}
-# Apps cuyos diálogos son de permisos o contraseñas del sistema: Claude no los maneja.
+# Apps whose dialogs are system permission or password prompts: Claude does not operate them.
 SENSITIVE_APPS = {"xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "gcr-prompter", "gcr-prompter-4",
                   "polkit-gnome-authentication-agent-1", "pinentry", "pinentry-gnome3", "pinentry-gtk-2",
                   "seahorse", "gnome-keyring-daemon", "ssh-askpass", "zenity-password"}
@@ -75,7 +75,7 @@ def _app_name(acc):
 
 
 def bus_available():
-    """¿Existe el bus de accesibilidad? Si no, libatspi aborta el proceso al usarlo."""
+    """Does the accessibility bus exist? If not, libatspi aborts the process when used."""
     try:
         from gi.repository import Gio
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -98,10 +98,10 @@ class A11y:
         self.focused = None
         self._listener = None
 
-    # ------------------------------------------------------------ seguimiento del foco
+    # ------------------------------------------------------------ focus tracking
 
     def start_focus_tracking(self):
-        """Debe llamarse desde el hilo del bucle principal de GLib."""
+        """Must be called from the GLib main loop thread."""
         def on_event(event):
             if event.detail1 == 1:
                 self.focused = event.source
@@ -109,7 +109,7 @@ class A11y:
         self._listener.register("object:state-changed:focused")
 
     def _search_focused(self, limit=3000):
-        """Busca el elemento con foco dentro de la ventana activa (si no llegó el evento)."""
+        """Find the focused element inside the active window (if the event did not arrive)."""
         win = self.active_window()
         if win is None:
             return None
@@ -141,14 +141,14 @@ class A11y:
             return None
 
     def sensitive_reason(self):
-        """Motivo para negarse a enviar teclado/ratón, o None."""
+        """Reason to refuse sending keyboard/mouse input, or None."""
         info = self.focused_info()
         if info and not info.get("stale"):
             if info["password"]:
-                return "el foco está en un campo de contraseña"
+                return "focus is on a password field"
             if info["app"] in SENSITIVE_APPS:
-                return f"el foco está en un diálogo de permisos o contraseñas ({info['app']})"
-        # ¿Hay una ventana activa de una app sensible (portal de permisos, polkit, llavero)?
+                return f"focus is on a permission or password dialog ({info['app']})"
+        # Is there an active window from a sensitive app (permission portal, polkit, keyring)?
         for app in self._apps():
             try:
                 name = app.get_name()
@@ -159,10 +159,10 @@ class A11y:
             for win in self._children(app):
                 st = _states(win)
                 if "active" in st or ("modal" in st and "showing" in st):
-                    return f"hay un diálogo de permisos o contraseñas abierto ({name})"
+                    return f"a permission or password dialog is open ({name})"
         return None
 
-    # ------------------------------------------------------------ utilidades
+    # ------------------------------------------------------------ helpers
 
     def _apps(self):
         desk = Atspi.get_desktop(0)
@@ -204,7 +204,7 @@ class A11y:
     def get(self, ref):
         acc = self.refs.get(ref)
         if acc is None:
-            raise ValueError(f"{ref} no existe o caducó; vuelve a pedir el árbol (a11y_tree / a11y_find)")
+            raise ValueError(f"{ref} does not exist or has expired; request the tree again (a11y_tree / a11y_find)")
         return acc
 
     @staticmethod
@@ -234,26 +234,26 @@ class A11y:
         if name:
             parts.append(repr(name[:120]))
         if is_password(acc):
-            parts.append("[campo de contraseña: contenido oculto, Claude no puede usarlo]")
+            parts.append("[password field: content hidden, Claude cannot use it]")
         else:
             txt = self._text_preview(acc, role)
             if txt is not None:
-                parts.append(f"texto={txt!r}")
+                parts.append(f"text={txt!r}")
         flags = [s for s in ("focused", "active", "checked", "pressed", "selected", "expanded", "editable")
                  if s in st]
         if "sensitive" not in st and role in INTERACTIVE_ROLES:
-            flags.append("deshabilitado")
+            flags.append("disabled")
         if flags:
             parts.append("[" + ",".join(flags) + "]")
         try:
             ai = acc.get_action_iface()
             if ai is not None and ai.get_n_actions() > 0:
-                parts.append("acciones=" + "/".join(ai.get_action_name(i) for i in range(ai.get_n_actions())))
+                parts.append("actions=" + "/".join(ai.get_action_name(i) for i in range(ai.get_n_actions())))
         except Exception:
             pass
         ext = self.extents(acc)
         if ext:
-            parts.append("ventana@%d,%d %dx%d" % tuple(ext))
+            parts.append("window@%d,%d %dx%d" % tuple(ext))
         return " ".join(parts)
 
     @staticmethod
@@ -273,7 +273,7 @@ class A11y:
         except Exception:
             return None
 
-    # ------------------------------------------------------------ consultas
+    # ------------------------------------------------------------ queries
 
     def windows(self):
         out = []
@@ -333,12 +333,12 @@ class A11y:
         if not (app or window or ref):
             w = self.active_window()
             if w is None:
-                raise ValueError("no hay ventana activa visible por accesibilidad; indica app, window o ref")
+                raise ValueError("no active window visible via accessibility; specify app, window or ref")
             roots = [w]
         else:
             roots = self._find_root(app, window, ref)
         if not roots:
-            raise ValueError("no encontré esa app o ventana en el árbol de accesibilidad")
+            raise ValueError("could not find that app or window in the accessibility tree")
         lines, count = [], [0]
 
         def walk(acc, depth):
@@ -360,7 +360,7 @@ class A11y:
         for r in roots:
             walk(r, 0)
         if count[0] >= max_nodes:
-            lines.append(f"… (cortado en {max_nodes} nodos; usa ref=… para bajar a una rama o interactive_only)")
+            lines.append(f"… (truncated at {max_nodes} nodes; use ref=… to drill into a branch, or interactive_only)")
         return "\n".join(lines)
 
     def find(self, query=None, role=None, app=None, window=None, max_results=30):
@@ -392,17 +392,17 @@ class A11y:
                 walk(r, 0)
         return results
 
-    # ------------------------------------------------------------ acciones
+    # ------------------------------------------------------------ actions
 
     def do_action(self, ref, action=None):
         acc = self.get(ref)
         ai = acc.get_action_iface()
         if ai is None or ai.get_n_actions() == 0:
-            raise ValueError(f"{ref} no tiene acciones; usa click con coordenadas")
+            raise ValueError(f"{ref} has no actions; use click with coordinates")
         names = [ai.get_action_name(i) for i in range(ai.get_n_actions())]
         if action:
             if action not in names:
-                raise ValueError(f"{ref} no tiene la acción {action!r}; tiene {names}")
+                raise ValueError(f"{ref} has no action {action!r}; it has {names}")
             idx = names.index(action)
         else:
             idx = next((names.index(n) for n in ("click", "press", "activate", "toggle", "jump", "open")
@@ -416,30 +416,30 @@ class A11y:
             return True
         comp = acc.get_component_iface()
         if comp is None:
-            raise ValueError(f"{ref} no se puede enfocar")
+            raise ValueError(f"{ref} cannot be focused")
         try:
             return bool(comp.grab_focus())
         except Exception:
-            raise ValueError(f"esta app no deja enfocar {ref} por accesibilidad (GTK4 no lo admite); "
-                             "haz click sobre el elemento")
+            raise ValueError(f"this app does not allow focusing {ref} via accessibility (GTK4 does not support it); "
+                             "click the element instead")
 
     def get_text(self, ref, max_chars=20000):
         acc = self.get(ref)
         if is_password(acc):
-            raise PermissionError("es un campo de contraseña: Claude no lee su contenido")
+            raise PermissionError("this is a password field: Claude does not read its content")
         t = acc.get_text_iface()
         if t is None:
-            raise ValueError(f"{ref} no expone texto")
+            raise ValueError(f"{ref} does not expose text")
         n = Atspi.Text.get_character_count(t)
         return {"text": Atspi.Text.get_text(t, 0, min(n, max_chars)), "length": n}
 
     def set_text(self, ref, text):
         acc = self.get(ref)
         if is_password(acc):
-            raise PermissionError("es un campo de contraseña: Claude no escribe en él")
+            raise PermissionError("this is a password field: Claude does not write to it")
         et = acc.get_editable_text_iface()
         if et is None:
-            raise ValueError(f"{ref} no es un campo editable por accesibilidad; usa click + type_text")
+            raise ValueError(f"{ref} is not editable via accessibility; use click + type_text")
         return bool(Atspi.EditableText.set_text_contents(et, text))
 
     def element_app(self, ref):
