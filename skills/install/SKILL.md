@@ -19,7 +19,7 @@ types their password (once) and logs back in.
 
 1. **Check the computer.** Run `echo $XDG_SESSION_TYPE; gnome-shell --version; python3 --version; node --version`.
    It needs GNOME 48–50 on Wayland, Python 3.10+ with PyGObject (`python3 -c "import gi"`), and Node 20+.
-   If something is missing, explain what and how to install it (on Ubuntu: `sudo apt install python3-gi gir1.2-atspi-2.0 nodejs`)
+   If something is missing, explain what and how to install it (on Ubuntu: `sudo apt install python3-gi gir1.2-atspi-2.0 gir1.2-adw-1 nodejs`)
    and open it in a terminal for them so they can enter their password.
 2. **Install.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.sh"`. It copies the program to
    `~/.local/share/claude-linux-desktop`, starts the user service, and enables the GNOME extension.

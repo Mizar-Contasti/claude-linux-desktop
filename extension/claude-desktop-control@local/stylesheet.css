@@ -1,62 +1,65 @@
+/* Claude Linux Desktop — follows GNOME Shell 50 styling, Claude accent #d97757. */
+
+/* Top-bar icon */
 .cdc-indicator.cdc-acting {
-  background-color: #c01c28;
+  background-color: #d97757;
   border-radius: 99px;
-  color: white;
-}
-.cdc-indicator.cdc-acting .system-status-icon {
-  color: white;
-}
-.cdc-indicator.cdc-paused .system-status-icon {
-  color: #f6d32d;
-}
-.cdc-indicator.cdc-off {
-  opacity: 0.45;
-}
-
-.cdc-glow {
-  border: 5px solid rgba(217, 119, 87, 0.95);
-  box-shadow: inset 0 0 28px 6px rgba(217, 119, 87, 0.55);
-}
-.cdc-banner {
-  background-color: rgba(217, 119, 87, 0.96);
   color: #ffffff;
-  font-weight: bold;
-  font-size: 11pt;
-  border-radius: 99px;
-  padding: 6px 18px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.cdc-indicator.cdc-acting .system-status-icon { color: #ffffff; }
+.cdc-indicator.cdc-paused .system-status-icon { color: #f6d32d; }
+.cdc-indicator.cdc-off { opacity: 0.45; }
+
+/* Screen border while Claude acts: thin line, soft inner glow */
+.cdc-glow {
+  border: 3px solid rgba(217, 119, 87, 0.9);
+  border-radius: 0;
+  box-shadow: inset 0 0 22px 2px rgba(217, 119, 87, 0.35);
 }
 
-.cdc-bar {
-  background-color: rgba(30, 30, 34, 0.94);
-  border: 2px solid rgba(217, 119, 87, 0.95);
+/* Label at the top of the screen */
+.cdc-banner {
+  background-color: rgba(217, 119, 87, 0.97);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 10.5pt;
   border-radius: 99px;
-  padding: 6px 8px 6px 18px;
-  spacing: 10px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+  padding: 5px 16px;
+  margin-top: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
+}
+
+/* Control bar at the bottom: same look as GNOME OSD popups */
+.cdc-bar {
+  background-color: rgba(36, 36, 40, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 99px;
+  padding: 6px 6px 6px 16px;
+  spacing: 12px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(217, 119, 87, 0.55);
 }
 .cdc-bar.cdc-bar-paused {
-  border-color: #f6d32d;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(246, 211, 45, 0.65);
 }
 .cdc-bar-label {
   color: #ffffff;
-  font-weight: bold;
+  font-weight: 700;
+  font-size: 10.5pt;
 }
 .cdc-bar-hint {
   color: rgba(255, 255, 255, 0.55);
   font-size: 9pt;
-  padding-right: 8px;
+  padding-right: 4px;
 }
 .cdc-bar-button {
-  background-color: rgba(217, 119, 87, 0.95);
+  background-color: #d97757;
   color: #ffffff;
   border-radius: 99px;
-  padding: 4px 14px;
-  font-weight: bold;
+  padding: 5px 14px;
+  font-weight: 700;
+  transition-duration: 120ms;
 }
-.cdc-bar-button:hover {
-  background-color: rgba(235, 140, 108, 1);
-}
-.cdc-bar-sudo {
-  background-color: #c01c28;
-}
+.cdc-bar-button:hover { background-color: #e48a6c; }
+.cdc-bar-button:active { background-color: #c4613f; }
+.cdc-bar-sudo { background-color: rgba(255, 255, 255, 0.12); }
+.cdc-bar-sudo:hover { background-color: #c01c28; }

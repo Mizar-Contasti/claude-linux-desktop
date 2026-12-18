@@ -22,7 +22,7 @@ Then tell Claude: **"install Claude Linux Desktop"**. Claude does the rest; you 
 1. type your password once (in a terminal, never in the chat) to allow the virtual mouse and keyboard;
 2. log out and back in.
 
-Requirements: GNOME 48–50 on Wayland, Python 3.10+ with PyGObject, Node 20+. Tested on Ubuntu 26.04 (GNOME 50).
+Requirements: GNOME 48–50 on Wayland, Python 3.10+ with PyGObject, GTK 4 and libadwaita 1.6+, Node 20+. Tested on Ubuntu 26.04 (GNOME 50).
 
 ## Using it
 
@@ -51,7 +51,7 @@ Full disclosure of everything the plugin does on your machine:
 | `daemon/screen.py` | Screenshots. With the extension they are **silent** (no flash or sound, without the orange border); without it, GNOME's Screenshot portal is used. Keeps at most the last 10, none older than an hour. |
 | `daemon/a11y.py` | Reads the accessibility tree and runs element actions. Never reads or writes password fields. |
 | `extension/claude-desktop-control@local` | GNOME Shell extension: top-bar switch and menu, orange border and bottom bar while Claude acts, silent screenshots, window list with positions, and warnings about password and permission dialogs. |
-| `daemon/panel.py` | Small fallback window with the same switch, shown only when the extension is not loaded. |
+| `daemon/panel.py` | GTK 4 + libadwaita window: the same switch, where Claude works, and a live view of its own desktop. |
 | `server/index.js` | The MCP server (stdio) Claude Code talks to. It only forwards requests to the daemon. |
 
 ### Why uinput and not the RemoteDesktop portal

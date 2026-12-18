@@ -22,7 +22,7 @@ Y luego dile a Claude: **«instala Claude Linux Desktop»**. Claude hace el rest
 1. escribes tu contraseña una vez (en una terminal, nunca en el chat), para el permiso de ratón y teclado;
 2. cierras sesión y vuelves a entrar.
 
-Requisitos: GNOME 48–50 en Wayland, Python 3.10+ con PyGObject, Node 20+. Probado en Ubuntu 26.04 (GNOME 50).
+Requisitos: GNOME 48–50 en Wayland, Python 3.10+ con PyGObject, GTK 4 y libadwaita 1.6+, Node 20+. Probado en Ubuntu 26.04 (GNOME 50).
 
 ## Uso
 
