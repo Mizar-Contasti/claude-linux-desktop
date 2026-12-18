@@ -42,7 +42,7 @@ CSS = """
   --accent-color: #c4613f;
 }
 :root.dark, .dark-accent { --accent-color: #e8957a; }
-.hero-title { font-size: 20pt; font-weight: 800; }
+.hero-title { font-size: 15pt; font-weight: 800; }
 .state-pill {
   border-radius: 99px; padding: 3px 12px; font-weight: 700; font-size: 9pt;
   background-color: alpha(currentColor, 0.10);
@@ -95,7 +95,7 @@ class DeskClient:
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Claude Linux Desktop")
-        self.set_default_size(460, 600)
+        self.set_default_size(440, -1)
         self.set_icon_name(APP_ID)
 
         self.updating = False
@@ -117,14 +117,14 @@ class Window(Adw.ApplicationWindow):
         page = Adw.PreferencesPage()
 
         # Hero: icon, name and state.
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.CENTER,
-                       margin_top=6, margin_bottom=6)
-        icon = Gtk.Image(icon_name=APP_ID, pixel_size=96)
-        hero.append(icon)
-        title = Gtk.Label(label="Claude Linux Desktop", css_classes=["hero-title"])
-        hero.append(title)
-        self.pill = Gtk.Label(label="Connecting…", css_classes=["state-pill"], halign=Gtk.Align.CENTER)
-        hero.append(self.pill)
+        hero = Gtk.Box(spacing=14)
+        hero.append(Gtk.Image(icon_name=APP_ID, pixel_size=56))
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
+        texts.append(Gtk.Label(label="Claude Linux Desktop", css_classes=["hero-title"], xalign=0))
+        self.pill = Gtk.Label(label="Connecting…", css_classes=["state-pill"], halign=Gtk.Align.START,
+                              ellipsize=3)
+        texts.append(self.pill)
+        hero.append(texts)
         hero_group = Adw.PreferencesGroup()
         hero_group.add(hero)
         page.add(hero_group)
@@ -159,17 +159,18 @@ class Window(Adw.ApplicationWindow):
         page.add(where)
 
         # Live view of Claude's desktop.
-        self.view_group = Adw.PreferencesGroup(title="Its desktop, live")
-        live = Gtk.Box(spacing=6)
-        live.append(Gtk.Label(label="●", css_classes=["live-dot"]))
-        live.append(Gtk.Label(label="LIVE", css_classes=["caption-heading"]))
-        self.view_group.set_header_suffix(live)
-        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
-                                   css_classes=["live-view"], height_request=260)
+        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
+                                   css_classes=["live-view"], width_request=112, height_request=63,
+                                   valign=Gtk.Align.CENTER, margin_top=8, margin_bottom=8)
         self.picture.set_overflow(Gtk.Overflow.HIDDEN)
-        self.view_group.add(self.picture)
-        self.view_group.set_visible(False)
-        page.add(self.view_group)
+        self.view_row = Adw.ActionRow(title="Watch its desktop", subtitle="● Live — click to enlarge",
+                                      activatable=True, visible=False)
+        self.view_row.add_prefix(self.picture)
+        self.view_row.add_suffix(Gtk.Image(icon_name="view-fullscreen-symbolic"))
+        self.view_row.connect("activated", self.open_big)
+        where.add(self.view_row)
+        self.big = None
+        self.big_picture = None
 
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(header)
@@ -249,11 +250,12 @@ class Window(Adw.ApplicationWindow):
         if on == self.show_view:
             return
         self.show_view = on
-        self.view_group.set_visible(on)
-        self.set_default_size(460, 860 if on else 600)
+        self.view_row.set_visible(on)
         if not on:
             self.picture.set_paintable(None)
             self.desk.close()
+            if self.big:
+                self.big.close()
 
     def on_switch(self, row, _pspec):
         if self.updating:
@@ -294,6 +296,28 @@ class Window(Adw.ApplicationWindow):
             return
         self.call("SetScreens", GLib.Variant("(s)", (self.screens_ids[i],)))
 
+    def open_big(self, *_):
+        if self.big:
+            self.big.present()
+            return
+        self.big = Adw.Window(title="Claude's desktop", transient_for=self, default_width=1120,
+                              default_height=690)
+        tb = Adw.ToolbarView()
+        tb.add_top_bar(Adw.HeaderBar())
+        self.big_picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
+                                       css_classes=["live-view"], margin_start=12, margin_end=12,
+                                       margin_bottom=12)
+        self.big_picture.set_overflow(Gtk.Overflow.HIDDEN)
+        self.big_picture.set_paintable(self.picture.get_paintable())
+        tb.set_content(self.big_picture)
+        self.big.set_content(tb)
+
+        def closed(*_):
+            self.big = self.big_picture = None
+            return False
+        self.big.connect("close-request", closed)
+        self.big.present()
+
     def on_stop_root(self, *_):
         self.call("StopRoot", timeout=15000)
 
@@ -321,7 +345,10 @@ class Window(Adw.ApplicationWindow):
         if not self.show_view:
             return False
         try:
-            self.picture.set_paintable(Gdk.Texture.new_from_filename(r["path"]))
+            tex = Gdk.Texture.new_from_filename(r["path"])
+            self.picture.set_paintable(tex)
+            if self.big_picture:
+                self.big_picture.set_paintable(tex)
         except GLib.Error:
             pass
         if not r["paused"]:
