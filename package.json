@@ -16,12 +16,10 @@
   "engines": {
     "node": ">=20"
   },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.3",
-    "zod": "^4.6.7"
-  },
   "license": "MIT",
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "esbuild": "^0.25.0",
+    "zod": "^4.6.7"
   }
 }
