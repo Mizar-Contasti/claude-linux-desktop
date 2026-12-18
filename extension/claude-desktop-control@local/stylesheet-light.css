@@ -1,0 +1,90 @@
+/* Claude Linux Desktop — light shell style (GNOME loads stylesheet-dark/-light by the system color scheme). Accent #d97757. */
+
+/* Top-bar icon */
+.cdc-indicator.cdc-acting {
+  background-color: #d97757;
+  border-radius: 99px;
+  color: #ffffff;
+}
+.cdc-indicator.cdc-acting .system-status-icon { color: #ffffff; }
+.cdc-indicator.cdc-paused .system-status-icon { color: #c88800; }
+.cdc-indicator.cdc-off { opacity: 0.45; }
+
+/* Screen border while Claude acts: thin line, soft inner glow */
+.cdc-glow {
+  border: 3px solid rgba(217, 119, 87, 0.9);
+  border-radius: 0;
+  box-shadow: inset 0 0 22px 2px rgba(217, 119, 87, 0.35);
+}
+
+/* Label at the top of the screen */
+.cdc-banner {
+  background-color: rgba(217, 119, 87, 0.97);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 10.5pt;
+  border-radius: 99px;
+  padding: 5px 16px;
+  margin-top: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
+}
+
+/* Control bar at the bottom: same look as GNOME OSD popups */
+.cdc-bar {
+  background-color: rgba(250, 250, 251, 0.97);
+  border: 1px solid rgba(0, 0, 0, 0.10);
+  border-radius: 99px;
+  padding: 6px 6px 6px 16px;
+  spacing: 12px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(217, 119, 87, 0.60);
+}
+.cdc-bar.cdc-bar-paused {
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(205, 147, 9, 0.75);
+}
+.cdc-bar-label {
+  color: #242428;
+  font-weight: 700;
+  font-size: 10.5pt;
+}
+.cdc-bar-hint {
+  color: rgba(0, 0, 0, 0.55);
+  font-size: 9pt;
+  padding-right: 4px;
+}
+.cdc-bar-button {
+  background-color: #d97757;
+  color: #ffffff;
+  border-radius: 99px;
+  padding: 5px 14px;
+  font-weight: 700;
+  transition-duration: 120ms;
+}
+.cdc-bar-button:hover { background-color: #e48a6c; }
+.cdc-bar-button:active { background-color: #c4613f; }
+.cdc-bar-sudo { background-color: rgba(0, 0, 0, 0.08); color: #242428; }
+.cdc-bar-sudo:hover { color: #ffffff; }
+.cdc-bar-sudo:hover { background-color: #c01c28; }
+
+/* Orange flash right after Claude takes a screenshot */
+.cdc-shot {
+  border: 6px solid rgba(217, 119, 87, 1);
+  box-shadow: inset 0 0 60px 10px rgba(217, 119, 87, 0.55);
+  background-color: rgba(217, 119, 87, 0.10);
+}
+
+/* On your desktop while Claude works on its own one */
+.cdc-away {
+  background-color: rgba(250, 250, 251, 0.97);
+  color: #242428;
+  font-weight: 700;
+  font-size: 10pt;
+  border-radius: 99px;
+  padding: 5px 16px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(217, 119, 87, 0.80);
+  transition-duration: 150ms;
+}
+.cdc-away.cdc-away-shot {
+  background-color: #d97757;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.45), 0 4px 18px rgba(217, 119, 87, 0.55);
+}

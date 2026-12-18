@@ -36,7 +36,7 @@ systemctl --user --no-pager --lines=0 status claude-desktop-control.service | he
 echo "== GNOME Shell extension (top bar toggle)"
 DEST="$HOME/.local/share/gnome-shell/extensions/$UUID"
 mkdir -p "$DEST"
-cp "$ROOT/extension/$UUID/"{extension.js,metadata.json,stylesheet.css} "$DEST/"
+cp "$ROOT/extension/$UUID/"{extension.js,metadata.json,stylesheet.css,stylesheet-dark.css,stylesheet-light.css} "$DEST/"
 python3 - "$UUID" <<'PY'
 import ast, subprocess, sys
 uuid = sys.argv[1]
