@@ -4,8 +4,8 @@ set -uo pipefail
 UUID="claude-desktop-control@local"
 systemctl --user disable --now claude-desktop-control.service 2>/dev/null
 rm -f "$HOME/.config/systemd/user/claude-desktop-control.service"
-rm -f "$HOME/.config/systemd/user/claude-desktop-control-escritorio.service" "$HOME/.local/share/applications/local.ClaudeDesktopControl.App.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/local.ClaudeDesktopControl.App.svg"
-systemctl --user stop claude-desktop-control-escritorio.service 2>/dev/null
+rm -f "$HOME/.config/systemd/user/claude-desktop-control-escritorio.service" "$HOME/.config/systemd/user/claude-desktop-control-escritorio@.service" "$HOME/.local/share/applications/local.ClaudeDesktopControl.App.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/local.ClaudeDesktopControl.App.svg"
+systemctl --user stop claude-desktop-control-escritorio.service "claude-desktop-control-escritorio@*.service" 2>/dev/null
 systemctl --user daemon-reload
 gnome-extensions disable "$UUID" 2>/dev/null
 rm -rf "$HOME/.local/share/gnome-shell/extensions/$UUID"

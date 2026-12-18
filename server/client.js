@@ -10,12 +10,21 @@ const HERE = path.dirname(new URL(import.meta.url).pathname);
 export const ROOT = path.resolve(HERE, "..");
 // CDC_DESKTOP=claude → "Claude's desktop" (a separate GNOME session with its own mouse) instead of the user's desktop.
 export const CLAUDE_DESKTOP = process.env.CDC_DESKTOP === "claude";
+// Direct connection to one of Claude's own desktops (CDC_DESKTOP=claude): CDC_INSTANCE picks which one.
+const INSTANCE = (process.env.CDC_INSTANCE || "default").replace(/[^a-zA-Z0-9_-]/g, "") || "default";
 const BASE_CONFIG = path.join(os.homedir(), ".config", "claude-desktop-control");
-const CONFIG_DIR = process.env.CDC_CONFIG_DIR || (CLAUDE_DESKTOP ? path.join(BASE_CONFIG, "escritorio") : BASE_CONFIG);
+const CONFIG_DIR = process.env.CDC_CONFIG_DIR || (CLAUDE_DESKTOP ? path.join(BASE_CONFIG, "escritorio", INSTANCE) : BASE_CONFIG);
 const RUN_DIR = path.join(
   process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`,
-  CLAUDE_DESKTOP ? "claude-desktop-control-escritorio" : "claude-desktop-control",
+  CLAUDE_DESKTOP ? `claude-desktop-control-escritorio-${INSTANCE}` : "claude-desktop-control",
 );
+// Which Claude Code session this server belongs to: the daemon gives each session its own desktop
+// and shows the user which sessions are connected.
+const SESSION = {
+  host_id: process.env.CLAUDE_CODE_HOST_SESSION_ID || "",
+  id: process.env.CLAUDE_CODE_SESSION_ID || "",
+  cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+};
 export const SOCK_PATH = path.join(RUN_DIR, "cdcd.sock");
 
 function token() {
@@ -28,7 +37,7 @@ function sleep(ms) {
 
 export function startDaemon() {
   if (CLAUDE_DESKTOP) {
-    const r = spawnSync("systemctl", ["--user", "start", "claude-desktop-control-escritorio.service"], { encoding: "utf8" });
+    const r = spawnSync("systemctl", ["--user", "start", `claude-desktop-control-escritorio@${INSTANCE}.service`], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`could not open Claude's desktop: ${r.stderr || r.stdout}`);
     return "systemd";
   }
@@ -121,7 +130,7 @@ export class DaemonClient {
         if (t) clearTimeout(t);
         resolve(m);
       });
-      this.sock.write(JSON.stringify({ id, token: token(), cmd, args, client: this.clientName }) + "\n");
+      this.sock.write(JSON.stringify({ id, token: token(), cmd, args, client: this.clientName, session: SESSION }) + "\n");
     });
     if (!msg.ok) throw new Error(msg.error);
     return msg.result;

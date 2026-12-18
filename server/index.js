@@ -64,7 +64,10 @@ const server = new McpServer(
       "Controls the user's GNOME (Wayland) desktop. Typical flow: status → screenshot → click/type_text/press_key " +
       "(coordinates in pixels of the last screenshot) → screenshot to verify. For GTK/GNOME apps, a11y_tree/a11y_find/" +
       "a11y_action are more reliable than coordinates. The user chooses where you work (status → where): \"usuario\" = their " +
-      "desktop, \"claude\" = your own separate desktop; the tools are the same. They can also restrict you to a single screen " +
+      "desktop, \"claude\" = your own separate desktop (one per Claude Code session, so other sessions never touch " +
+      "yours); the tools are the same. Several sessions may be connected at once: status → session / other_sessions " +
+      "says who else is working and on which desktop. When you start, tell the user in one line which desktop you are " +
+      "working on. They can also restrict you to a single screen " +
       "(status → screens): then you only see and touch that one; do not try to leave it. If the user pauses you with the " +
       "toggle, tools wait on their own until resumed; on resume, a pending mouse or keyboard action is NOT executed " +
       "and you must take a fresh screenshot. Never type passwords or approve permission dialogs: the server refuses, " +

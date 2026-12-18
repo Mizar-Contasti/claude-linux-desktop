@@ -38,6 +38,7 @@ const DaemonIface = `<node>
     <property name="Acting" type="b" access="read"/>
     <property name="Status" type="s" access="read"/>
     <property name="LogPath" type="s" access="read"/>
+    <property name="Sessions" type="s" access="read"/>
   </interface>
 </node>`;
 const DaemonProxy = Gio.DBusProxy.makeProxyWrapper(DaemonIface);
@@ -107,7 +108,11 @@ function windowInfo(w) {
     };
 }
 
-const CAPTURE_DIR = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'claude-desktop-control', 'capturas']);
+// Inside one of Claude's own desktops (one per Claude session) screenshots go to that desktop's folder.
+const CDC_INSTANCE = (GLib.getenv('CDC_INSTANCE') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+const CAPTURE_DIR = GLib.getenv('CDC_CLAUDE_DESKTOP') === '1' && CDC_INSTANCE
+    ? GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'claude-desktop-control', 'escritorio', CDC_INSTANCE, 'capturas'])
+    : GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'claude-desktop-control', 'capturas']);
 
 function sleepMs(ms) {
     return new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
@@ -488,6 +493,11 @@ class Indicator extends PanelMenu.Button {
         }
         this._screensMenu = new PopupMenu.PopupSubMenuMenuItem("Claude's screens: both");
         this.menu.addMenuItem(this._screensMenu);
+        // Connected Claude sessions (read only; the app has a pause for each one).
+        this._sessMenu = new PopupMenu.PopupSubMenuMenuItem('Claude sessions');
+        this._sessMenu.visible = false;
+        if (!IS_CLAUDE_DESKTOP)
+            this.menu.addMenuItem(this._sessMenu);
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 this._fillScreens();
@@ -521,6 +531,24 @@ class Indicator extends PanelMenu.Button {
         });
     }
 
+    _updateSessions(state) {
+        const list = state.sessions.filter(x => x.connected);
+        this._sessMenu.visible = state.running && list.length > 0;
+        this._sessMenu.label.text = list.length === 1 ? 'Claude sessions: 1' : `Claude sessions: ${list.length}`;
+        const key = JSON.stringify([list, state.where]);
+        if (key === this._sessKey)
+            return;
+        this._sessKey = key;
+        const sub = this._sessMenu.menu;
+        sub.removeAll();
+        const desk = state.where === 'claude' ? 'its own desktop' : 'your desktop';
+        for (const x of list) {
+            const what = x.paused ? 'paused by you' : (x.status || 'idle').toLowerCase();
+            sub.addMenuItem(new PopupMenu.PopupMenuItem(`${x.title || 'Claude Code'} · ${desk} · ${what}`,
+                {reactive: false}));
+        }
+    }
+
     _screensLabel(value) {
         if (!value || value === 'all')
             return "Claude's screens: all";
@@ -537,6 +565,7 @@ class Indicator extends PanelMenu.Button {
         this._screens = state.screens;
         this._screensMenu.label.text = this._screensLabel(state.screens);
         this._sudoItem.visible = !!state.root;
+        this._updateSessions(state);
         for (const c of ['cdc-off', 'cdc-paused', 'cdc-acting', 'cdc-idle'])
             this.remove_style_class_name(c);
         if (!state.running) {
@@ -648,7 +677,13 @@ export default class ClaudeDesktopControlExtension extends Extension {
             root: running ? !!p.RootActive : false,
             screens: running ? p.Screens || 'all' : 'all',
             where: running ? p.Where || 'usuario' : 'usuario',
+            sessions: [],
         };
+        try {
+            state.sessions = running ? JSON.parse(p.Sessions || '[]') : [];
+        } catch {
+            state.sessions = [];
+        }
         this._overlay?.setOnlyMonitor(allowedMonitorIndex(state.screens));
         this._indicator.update(state);
         this._updateOverlay(state);

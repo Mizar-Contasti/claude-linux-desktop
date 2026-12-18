@@ -5,7 +5,8 @@ Normally everything lives in the top-bar menu (GNOME extension). This window is 
 and the place to watch Claude's own desktop live.
 
 - Main switch: on (Claude can use the computer) or off (it can't do anything).
-- Where Claude works: on the user's desktop or on its own separate desktop.
+- Where Claude works: on the user's desktop or on its own separate desktop (one per Claude session).
+- The Claude sessions that are connected, what each one is doing, and a pause per session.
 - Screens (only for the user's desktop) and the action log.
 - A banner while sudo mode is active, with a button to end it.
 Single instance: opening it again brings it to the front.
@@ -30,9 +31,17 @@ BUS_NAME = "local.ClaudeDesktopControl"
 OBJ_PATH = "/local/ClaudeDesktopControl"
 IFACE = "local.ClaudeDesktopControl"
 MAIN_UNIT = "claude-desktop-control.service"
-DESK_RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
-                        "claude-desktop-control-escritorio")
-DESK_CONFIG = os.path.expanduser("~/.config/claude-desktop-control/escritorio/config.json")
+
+
+def desk_run(key):
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
+                        f"claude-desktop-control-escritorio-{key}")
+
+
+def desk_config(key):
+    return os.path.expanduser(f"~/.config/claude-desktop-control/escritorio/{key}/config.json")
+
+
 FRAME_INTERVAL = 0.35
 
 # Claude's accent on top of the system style (libadwaita 1.6+ CSS variables).
@@ -63,17 +72,21 @@ CSS = """
 
 
 class DeskClient:
-    """Asks Claude's desktop for the image to display (view only)."""
+    """Asks one session's own desktop for the image to display (view only)."""
 
     def __init__(self):
         self.sock = None
+        self.key = None
 
-    def frame(self):
+    def frame(self, key):
+        if key != self.key:
+            self.close()
+            self.key = key
         if self.sock is None:
-            self.token = json.load(open(DESK_CONFIG))["token"]
+            self.token = json.load(open(desk_config(key)))["token"]
             self.sock = socket.socket(socket.AF_UNIX)
             self.sock.settimeout(4)
-            self.sock.connect(os.path.join(DESK_RUN, "cdcd.sock"))
+            self.sock.connect(os.path.join(desk_run(key), "cdcd.sock"))
             self.f = self.sock.makefile("rw")
         try:
             self.f.write(json.dumps({"id": 1, "token": self.token, "cmd": "frame", "client": "app"}) + "\n")
@@ -100,7 +113,7 @@ class DeskClient:
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Claude Linux Desktop")
-        self.set_default_size(460, -1)
+        self.set_default_size(460, 600)
         self.set_icon_name(APP_ID)
 
         self.updating = False
@@ -108,6 +121,10 @@ class Window(Adw.ApplicationWindow):
         self.alive = True
         self.show_view = False
         self.desk = DeskClient()
+        self.sessions = []
+        self.sessions_raw = None
+        self.view_key = None
+        self.view_ok = False
 
         header = Adw.HeaderBar(show_title=False)
         log_btn = Gtk.Button(icon_name="document-open-recent-symbolic", tooltip_text="Action log")
@@ -172,6 +189,11 @@ class Window(Adw.ApplicationWindow):
         self.screens.connect("notify::selected", self.on_screens)
         where.add(self.screens)
         page.add(where)
+
+        # Connected Claude sessions: name, desktop, what it is doing, and a pause for each one.
+        self.sess_group = Adw.PreferencesGroup(title="Claude sessions")
+        self.sess_rows = []
+        page.add(self.sess_group)
         self.big = None
         self.big_picture = None
 
@@ -247,13 +269,81 @@ class Window(Adw.ApplicationWindow):
             self.set_pill("● Using your computer", "acting")
         else:
             self.set_pill("On · " + ("its own desktop" if where == "claude" else "your desktop"), "on")
-        self.set_view(where == "claude")
+        self.fill_sessions(where)
+        if where == "claude" and not paused:
+            n = sum(1 for x in self.sessions if x["connected"])
+            if n > 1:
+                self.set_pill(f"On · {n} sessions, each on its own desktop", "on")
+        self.set_view(where == "claude" and self.view_key is not None)
+
+    # ---------------------------------------------------------------- sessions
+
+    def fill_sessions(self, where):
+        raw = self.prop("Sessions", "[]") or "[]"
+        try:
+            self.sessions = json.loads(raw)
+        except ValueError:
+            self.sessions = []
+        keys = [x["key"] for x in self.sessions]
+        if self.view_key not in keys:
+            self.view_key = keys[0] if keys else None
+            self.view_ok = False
+        state = (raw, where, self.view_key)
+        if state == self.sessions_raw:
+            return
+        self.sessions_raw = state
+        for r in self.sess_rows:
+            self.sess_group.remove(r)
+        self.sess_rows = []
+        self.sess_group.set_visible(bool(self.sessions))
+        self.sess_group.set_description("Click one to watch its desktop" if where == "claude" and
+                                        len(self.sessions) > 1 else None)
+        for x in self.sessions:
+            desk = "Its own desktop" if where == "claude" else "Your desktop"
+            if not x["connected"]:
+                what = "Closed"
+            elif x["paused"]:
+                what = "Paused by you"
+            else:
+                what = x["status"] or "Idle"
+            row = Adw.ActionRow(title=GLib.markup_escape_text(x["title"] or "Claude Code"),
+                                subtitle=GLib.markup_escape_text(f"{desk} · {what}"),
+                                subtitle_lines=1, title_lines=1)
+            if where == "claude":
+                watching = x["key"] == self.view_key
+                row.add_prefix(Gtk.Image(icon_name="view-reveal-symbolic" if watching else "computer-symbolic",
+                                         css_classes=["accent"] if watching else ["dim-label"]))
+                row.set_activatable(True)
+                row.connect("activated", self.on_session_row, x["key"])
+            if x["connected"]:
+                btn = Gtk.Button(icon_name="media-playback-start-symbolic" if x["paused"]
+                                 else "media-playback-pause-symbolic",
+                                 tooltip_text="Let this session continue" if x["paused"] else "Pause only this session",
+                                 valign=Gtk.Align.CENTER, css_classes=["flat", "circular"])
+                btn.connect("clicked", self.on_session_pause, x["key"], not x["paused"])
+                row.add_suffix(btn)
+            self.sess_group.add(row)
+            self.sess_rows.append(row)
+
+    def on_session_row(self, _row, key):
+        if key != self.view_key:
+            self.view_key = key
+            self.view_ok = False
+            self.picture.set_paintable(None)
+            self.sessions_raw = None
+            self.refresh()
+
+    def on_session_pause(self, _btn, key, want):
+        self.call("SetSessionPaused", GLib.Variant("(sb)", (key, want)))
+
+    def session_title(self, key):
+        return next((x["title"] for x in self.sessions if x["key"] == key), None) or "Claude"
 
     def set_view(self, on):
         if on == self.show_view:
             return
         self.show_view = on
-        self.tile.set_visible_child_name("live" if on else "icon")
+        self.tile.set_visible_child_name("live" if on and self.view_ok else "icon")
         if not on:
             self.picture.set_paintable(None)
             self.desk.close()
@@ -314,7 +404,7 @@ class Window(Adw.ApplicationWindow):
         if self.big:
             self.big.present()
             return
-        self.big = Adw.Window(title="Claude's desktop", transient_for=self, default_width=1120,
+        self.big = Adw.Window(title=f"Claude's desktop · {self.session_title(self.view_key)}", transient_for=self, default_width=1120,
                               default_height=690)
         tb = Adw.ToolbarView()
         tb.add_top_bar(Adw.HeaderBar())
@@ -348,19 +438,29 @@ class Window(Adw.ApplicationWindow):
             if not self.show_view:
                 time.sleep(0.4)
                 continue
+            key = self.view_key
             try:
-                r = self.desk.frame()
-                GLib.idle_add(self.show_frame, r)
+                r = self.desk.frame(key)
+                GLib.idle_add(self.show_frame, r, key)
             except Exception:
-                # Start over with a fresh connection (Claude's desktop may have restarted).
+                # Not open yet (it opens when that session first acts) or restarted: retry fresh.
                 self.desk.close()
-                GLib.idle_add(self.set_pill, "Opening its desktop…", "on")
+                GLib.idle_add(self.no_frame, key)
                 time.sleep(1)
             time.sleep(max(0.05, FRAME_INTERVAL - (time.time() - t0)))
 
-    def show_frame(self, r):
-        if not self.show_view:
+    def no_frame(self, key):
+        if key == self.view_key and self.view_ok:
+            self.view_ok = False
+            self.tile.set_visible_child_name("icon")
+        return False
+
+    def show_frame(self, r, key):
+        if not self.show_view or key != self.view_key:
             return False
+        if not self.view_ok:
+            self.view_ok = True
+            self.tile.set_visible_child_name("live")
         try:
             self.last_frame = r["path"]
             thumb = GdkPixbuf.Pixbuf.new_from_file_at_scale(r["path"], 144, 81, False)
@@ -370,9 +470,10 @@ class Window(Adw.ApplicationWindow):
         except GLib.Error:
             pass
         if not r["paused"]:
+            title = self.session_title(key)
             if r["acting"]:
-                self.set_pill("● Working on its own desktop", "acting")
-            else:
+                self.set_pill(f"● {title}", "acting")
+            elif sum(1 for x in self.sessions if x["connected"]) <= 1:
                 self.set_pill("On · its own desktop", "on")
         return False
 

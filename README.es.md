@@ -27,7 +27,7 @@ Requisitos: GNOME 48–50 en Wayland, Python 3.10+ con PyGObject, GTK 4 y libadw
 ## Uso
 
 - **Interruptor** arriba a la derecha (icono de ratón): encendido o apagado. La tecla **Pausa** (o **Ctrl+Alt+P**) también lo apaga.
-- En su menú eliges **dónde trabaja Claude**: en tu escritorio, o en **su propio escritorio** aparte, con su propio ratón y teclado, para que tú sigas con lo tuyo («Ver lo que hace en su escritorio» abre la vista en directo).
+- En su menú eliges **dónde trabaja Claude**: en tu escritorio, o en **su propio escritorio** aparte, con su propio ratón y teclado, para que tú sigas con lo tuyo («Ver lo que hace en su escritorio» abre la vista en directo). **Cada sesión de Claude Code tiene su propio escritorio**, así que varias pueden trabajar a la vez sin estorbarse; la app muestra las sesiones conectadas (con el título que ves en Claude), qué hace cada una, y te deja pausar solo una.
 - Mientras Claude actúa ves un borde naranja, una barra abajo y oyes un aviso corto.
 
 ## Cómo está hecho

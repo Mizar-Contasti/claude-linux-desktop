@@ -21,7 +21,10 @@ chmod +x "$ROOT"/scripts/*.sh
 echo "== User service (systemd --user)"
 mkdir -p "$HOME/.config/systemd/user"
 sed "s|@ROOT@|$ROOT|g" "$ROOT/systemd/claude-desktop-control.service" > "$HOME/.config/systemd/user/claude-desktop-control.service"
-sed "s|@ROOT@|$ROOT|g" "$ROOT/systemd/claude-desktop-control-escritorio.service" > "$HOME/.config/systemd/user/claude-desktop-control-escritorio.service"
+# Claude's own desktop: one per Claude Code session (template unit). Replaces the old single unit.
+systemctl --user stop claude-desktop-control-escritorio.service 2>/dev/null || true
+rm -f "$HOME/.config/systemd/user/claude-desktop-control-escritorio.service"
+sed "s|@ROOT@|$ROOT|g" "$ROOT/systemd/claude-desktop-control-escritorio@.service" > "$HOME/.config/systemd/user/claude-desktop-control-escritorio@.service"
 mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"
 sed "s|@ROOT@|$ROOT|g" "$ROOT/systemd/local.ClaudeDesktopControl.App.desktop" > "$HOME/.local/share/applications/local.ClaudeDesktopControl.App.desktop"
 cp "$ROOT/icons/local.ClaudeDesktopControl.App.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/"

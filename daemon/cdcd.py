@@ -34,6 +34,8 @@ import gi  # noqa: E402
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+import glob  # noqa: E402
+
 import a11y as a11y_mod  # noqa: E402
 import apps  # noqa: E402
 import keys  # noqa: E402
@@ -75,6 +77,8 @@ IFACE_XML = """
     <property name="Screens" type="s" access="read"/>
     <property name="LogPath" type="s" access="read"/>
     <property name="RootActive" type="b" access="read"/>
+    <property name="Sessions" type="s" access="read"/>
+    <method name="SetSessionPaused"><arg type="s" name="key" direction="in"/><arg type="b" name="paused" direction="in"/></method>
   </interface>
 </node>"""
 
@@ -86,6 +90,16 @@ PASSWORD_PROMPT = re.compile(r"(\[sudo\]|password|contraseña|passphrase|frase d
 IMMEDIATE = {"status", "pause", "log"}
 INPUT_CMDS = {"move", "click", "drag", "scroll", "type", "key", "a11y_action", "a11y_set_text", "a11y_click",
               "a11y_focus", "launch", "focus_window"}
+
+
+# What each command looks like in the app's list of sessions.
+ACTIVITY = {"screenshot": "Looking at the screen", "series": "Watching the screen", "click": "Clicking",
+            "move": "Moving the mouse", "drag": "Dragging", "scroll": "Scrolling", "type": "Typing",
+            "key": "Pressing keys", "launch": "Opening an app", "focus_window": "Switching windows",
+            "windows": "Looking at windows", "apps": "Looking for apps", "wait": "Waiting",
+            "sudo_run": "Running a sudo command", "sudo_start": "Asking for sudo", "sudo_stop": "Ending sudo",
+            "a11y_tree": "Reading an app", "a11y_find": "Reading an app", "a11y_get_text": "Reading an app",
+            "a11y_action": "Clicking", "a11y_click": "Clicking", "a11y_set_text": "Typing", "a11y_focus": "Focusing"}
 
 
 class PausedMidway(RuntimeError):
@@ -131,6 +145,13 @@ class Daemon:
         self.dbus_ctx = GLib.MainContext.new()
         self.main_loop = GLib.MainLoop()
         self.log_lock = threading.Lock()
+        # Claude Code sessions connected through the MCP server (key -> info). Each one gets
+        # its own "Claude's desktop" when the user picks that mode.
+        self.sessions = {}
+        self.sess_lock = threading.Lock()
+        self.session_paused = set()
+        self._sessions_json = "[]"
+        self._reap_t = 0.0
 
     # ------------------------------------------------------------ configuration and logging
 
@@ -219,6 +240,15 @@ class Daemon:
                 threading.Thread(target=self.set_where, args=(params.unpack()[0],), daemon=True).start()
                 invocation.return_value(None)
                 return
+            if method == "SetSessionPaused":
+                key, want = params.unpack()
+                if not want and not self._sender_allowed_to_resume(sender):
+                    invocation.return_dbus_error("local.ClaudeDesktopControl.Error.NotAllowed",
+                                                 "Only the app can resume a session")
+                    return
+                self.set_session_paused(key, want)
+                invocation.return_value(None)
+                return
             if method == "SetScreens":
                 # Choosing screens can widen access: only from the visible UI.
                 if not self._sender_allowed_to_resume(sender):
@@ -246,7 +276,8 @@ class Daemon:
                 "Status": GLib.Variant("s", self.status_text), "LogPath": GLib.Variant("s", LOG_FILE),
                 "RootActive": GLib.Variant("b", self.root_active()),
                 "Screens": GLib.Variant("s", self.cfg.get("screens", "all")),
-                "Where": GLib.Variant("s", self.where())}.get(prop)
+                "Where": GLib.Variant("s", self.where()),
+                "Sessions": GLib.Variant("s", self._sessions_json)}.get(prop)
 
     def _emit_props(self, **props):
         if not self.bus:
@@ -283,10 +314,18 @@ class Daemon:
 
     # ------------------------------------------------------------ where Claude works
 
-    DESK_UNIT = "claude-desktop-control-escritorio.service"
-    DESK_RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
-                            "claude-desktop-control-escritorio")
-    DESK_CONFIG = os.path.join(HOME, ".config", "claude-desktop-control", "escritorio", "config.json")
+    @staticmethod
+    def desk_unit(key):
+        return f"claude-desktop-control-escritorio@{key}.service"
+
+    @staticmethod
+    def desk_run(key):
+        return os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
+                            f"claude-desktop-control-escritorio-{key}")
+
+    @staticmethod
+    def desk_config(key):
+        return os.path.join(HOME, ".config", "claude-desktop-control", "escritorio", key, "config.json")
     # Not forwarded: status, pause and sudo mode always belong to this daemon.
     LOCAL_CMDS = {"status", "pause", "log", "frame", "sudo_start", "sudo_run", "sudo_stop"}
 
@@ -299,24 +338,26 @@ class Daemon:
         self._write_config(self.cfg)
         self.audit({"evento": "where", "valor": where})
         self._emit_props(Where=where)
-        verb = "start" if where == "claude" else "stop"
-        subprocess.run(["systemctl", "--user", "--no-block", verb, self.DESK_UNIT])
+        if where == "usuario":
+            # Each session's desktop opens on demand (first command); going back closes them all.
+            subprocess.run(["systemctl", "--user", "--no-block", "stop", "claude-desktop-control-escritorio@*.service"])
+        self.publish_sessions()
 
-    def forward(self, req, client):
-        """Sends the command to the daemon of Claude's own desktop (starting it if needed)."""
-        sock_path = os.path.join(self.DESK_RUN, "cdcd.sock")
+    def forward(self, req, client, key):
+        """Sends the command to this session's own desktop (starting it if needed)."""
+        sock_path = os.path.join(self.desk_run(key), "cdcd.sock")
         deadline = time.time() + 60
         started = False
         while True:
             try:
-                with open(self.DESK_CONFIG) as f:
+                with open(self.desk_config(key)) as f:
                     token = json.load(f)["token"]
                 s = socket.socket(socket.AF_UNIX)
                 s.connect(sock_path)
                 break
             except (OSError, ValueError, KeyError):
                 if not started:
-                    subprocess.run(["systemctl", "--user", "start", "--no-block", self.DESK_UNIT])
+                    subprocess.run(["systemctl", "--user", "start", "--no-block", self.desk_unit(key)])
                     started = True
                 if time.time() > deadline:
                     return {"ok": False, "error": "Claude's own desktop did not start in time"}
@@ -334,6 +375,117 @@ class Daemon:
         resp = json.loads(line)
         resp.pop("id", None)
         return resp
+
+    # ------------------------------------------------------------ Claude sessions
+
+    @staticmethod
+    def session_key(info):
+        if not isinstance(info, dict):
+            return "default"
+        for raw in (info.get("host_id"), info.get("id")):
+            raw = re.sub(r"[^a-f0-9]", "", str(raw or "").lower().removeprefix("local_"))
+            if len(raw) >= 8:
+                return raw[:8]
+        return "default"
+
+    @staticmethod
+    def session_title(info):
+        """The title the user sees for that session in the Claude app, else the project folder."""
+        host = re.sub(r"[^A-Za-z0-9_-]", "", str((info or {}).get("host_id") or ""))
+        if host:
+            for path in glob.glob(os.path.join(HOME, ".config", "Claude", "claude-code-sessions", "*", "*",
+                                               host + ".json")):
+                try:
+                    with open(path) as f:
+                        title = json.load(f).get("title")
+                    if title:
+                        return str(title)[:80]
+                except (OSError, ValueError):
+                    pass
+        cwd = str((info or {}).get("cwd") or "")
+        if cwd and "scratch-workspaces" not in cwd:
+            return os.path.basename(cwd.rstrip("/")) or "Claude Code"
+        return "Claude Code"
+
+    def session_connected(self, key, info, delta):
+        with self.sess_lock:
+            s = self.sessions.get(key)
+            if s is None:
+                s = self.sessions[key] = {"key": key, "info": info, "conns": 0, "title": "", "title_t": 0,
+                                          "status": "Connected", "last": time.time(), "gone": 0.0}
+            s["conns"] += delta
+            if delta > 0:
+                s["info"] = info or s["info"]
+                s["gone"] = 0.0
+            elif s["conns"] <= 0:
+                s["gone"] = time.time()
+        self.publish_sessions()
+
+    def session_activity(self, key, text):
+        with self.sess_lock:
+            s = self.sessions.get(key)
+            if not s:
+                return
+            s["status"] = text
+            s["last"] = time.time()
+        self.publish_sessions()
+
+    def sessions_list(self):
+        now = time.time()
+        out = []
+        with self.sess_lock:
+            for s in self.sessions.values():
+                if now - s["title_t"] > 20:
+                    s["title"] = self.session_title(s["info"])
+                    s["title_t"] = now
+                out.append({"key": s["key"], "title": s["title"], "connected": s["conns"] > 0,
+                            "desktop": "own" if self.where() == "claude" else "user",
+                            "paused": s["key"] in self.session_paused,
+                            "status": s["status"], "last": round(s["last"], 1)})
+        out.sort(key=lambda x: -x["last"])
+        return out
+
+    def publish_sessions(self):
+        if CLAUDE_DESKTOP:
+            return
+        data = json.dumps(self.sessions_list(), ensure_ascii=False)
+        if data != self._sessions_json:
+            self._sessions_json = data
+            self._emit_props(Sessions=data)
+
+    def _reap_sessions(self):
+        """A session that closed: forget it and close its desktop after 2 minutes."""
+        now = time.time()
+        if now - self._reap_t < 5:
+            return
+        self._reap_t = now
+        gone = []
+        with self.sess_lock:
+            for k, s in list(self.sessions.items()):
+                if s["conns"] <= 0 and s["gone"] and now - s["gone"] > 120:
+                    gone.append(k)
+                    del self.sessions[k]
+                    self.session_paused.discard(k)
+        for k in gone:
+            subprocess.run(["systemctl", "--user", "--no-block", "stop", self.desk_unit(k)])
+            self.audit({"evento": "session closed", "sesion": k})
+        if gone:
+            self.publish_sessions()
+
+    def set_session_paused(self, key, value):
+        with self.sess_lock:
+            if key not in self.sessions:
+                return
+            (self.session_paused.add if value else self.session_paused.discard)(key)
+        self.audit({"evento": "session pause" if value else "session resume", "sesion": key})
+        self.publish_sessions()
+
+    def wait_session_resume(self, key):
+        t0 = time.time()
+        self.session_activity(key, "Paused by you: waiting")
+        while key in self.session_paused:
+            time.sleep(0.3)
+        return round(time.time() - t0, 1)
 
     # ------------------------------------------------------------ allowed screens
 
@@ -452,6 +604,8 @@ class Daemon:
     def _tick(self):
         if CLAUDE_DESKTOP:
             self._mirror_main_pause()
+        else:
+            self._reap_sessions()
         if self.acting and time.time() > self.acting_until:
             self.acting = False
             self.status_text = "Paused" if self.paused.is_set() else "Idle"
@@ -938,7 +1092,7 @@ class Daemon:
 
     # ------------------------------------------------------------ dispatch
 
-    def status(self):
+    def status(self, key=None):
         try:
             mons = screen.monitors()
         except Exception as e:
@@ -956,7 +1110,20 @@ class Daemon:
                 "screens": self.cfg.get("screens", "all"),
                 "where": "Claude's own desktop (separate; the user keeps working on theirs)" if self.where() == "claude"
                 else "the user's desktop", "pointer": self.pointer_pos, "log": LOG_FILE,
-                "screenshots_dir": SHOTS_DIR}
+                "screenshots_dir": SHOTS_DIR, **self._session_status(key)}
+
+    def _session_status(self, key):
+        if CLAUDE_DESKTOP:
+            return {}
+        lst = self.sessions_list()
+        me = next((x for x in lst if x["key"] == key), None)
+        others = [{"title": x["title"], "status": x["status"]} for x in lst if x["key"] != key and x["connected"]]
+        note = ("You have your own desktop; other sessions have theirs." if self.where() == "claude"
+                else "Other sessions share the user's desktop, mouse and keyboard with you: avoid acting at the same time."
+                if others else "")
+        return {"session": {"key": key, "title": me["title"] if me else None,
+                            "paused_by_user": bool(me and me["paused"])},
+                "other_sessions": others, "sessions_note": note}
 
     def run_command(self, cmd, a):
         if cmd in ("screenshot", "series"):
@@ -1046,9 +1213,12 @@ class Daemon:
         t0 = time.time()
         summary = {k: (v[:200] + "…" if isinstance(v, str) and len(v) > 200 else v) for k, v in a.items()}
         entry = {"cliente": client, "orden": cmd, "args": summary}
+        key = req.get("_session_key")
+        if key:
+            entry["sesion"] = key
         try:
             if cmd == "status":
-                return {"ok": True, "result": self.status()}
+                return {"ok": True, "result": self.status(key)}
             if cmd == "pause":
                 self.set_paused(True, source=f"client {client}")
                 return {"ok": True, "result": {"paused": True}}
@@ -1065,10 +1235,18 @@ class Daemon:
                 entry["espera_pausa_s"] = waited
                 if cmd in INPUT_CMDS or cmd in ("sudo_run", "sudo_start"):
                     raise PermissionError(RESUMED_MSG)
+            if key and key in self.session_paused:
+                # The user paused only this session from the app.
+                entry["espera_pausa_s"] = self.wait_session_resume(key)
+                if cmd in INPUT_CMDS or cmd in ("sudo_run", "sudo_start"):
+                    raise PermissionError(RESUMED_MSG)
+            if key:
+                self.session_activity(key, ACTIVITY.get(cmd, "Working"))
             if self.where() == "claude" and cmd not in self.LOCAL_CMDS:
-                # The user chose to have Claude work on Claude's own desktop.
-                resp = self.forward(req, client)
-                entry.update(ok=resp.get("ok"), destino="Claude's own desktop", ms=int((time.time() - t0) * 1000))
+                # The user chose to have Claude work on its own desktop: one per session.
+                resp = self.forward(req, client, key or "default")
+                entry.update(ok=resp.get("ok"), destino=f"Claude's own desktop ({key or 'default'})",
+                             ms=int((time.time() - t0) * 1000))
                 if not resp.get("ok"):
                     entry["error"] = resp.get("error")
                 return resp
@@ -1140,6 +1318,7 @@ class Daemon:
                 if uid != os.getuid():
                     return
                 is_mcp = False
+                sess_key = None
                 try:
                     for line in self.rfile:
                         try:
@@ -1151,6 +1330,12 @@ class Daemon:
                             # Count connected Claude clients: sudo mode closes when none remain.
                             is_mcp = True
                             daemon.mcp_connected(+1)
+                            if not CLAUDE_DESKTOP:
+                                sess_info = req.get("session") if isinstance(req.get("session"), dict) else {}
+                                sess_key = daemon.session_key(sess_info)
+                                daemon.session_connected(sess_key, sess_info, +1)
+                        if sess_key:
+                            req["_session_key"] = sess_key
                         if not ok_token:
                             resp = {"ok": False, "error": "wrong token"}
                         else:
@@ -1162,6 +1347,8 @@ class Daemon:
                 finally:
                     if is_mcp:
                         daemon.mcp_connected(-1)
+                    if sess_key:
+                        daemon.session_connected(sess_key, None, -1)
 
         class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             daemon_threads = True

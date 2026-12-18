@@ -1,8 +1,11 @@
 #!/bin/bash
 # Claude's desktop: a separate GNOME (no physical display) with its own mouse and keyboard.
-# Started by claude-desktop-control-escritorio.service. Does not touch the user's desktop.
+# One per Claude Code session: started by claude-desktop-control-escritorio@<key>.service.
+# Does not touch the user's desktop.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+KEY="$(printf '%s' "${1:-default}" | tr -cd 'a-zA-Z0-9_-' | cut -c1-32)"
+KEY="${KEY:-default}"
 if [ -z "${CDC_INNER:-}" ]; then
   # Save the real desktop (for the viewer) and enter a dedicated session bus.
   export CDC_REAL_WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" CDC_REAL_DISPLAY="${DISPLAY:-}"
@@ -11,7 +14,7 @@ if [ -z "${CDC_INNER:-}" ]; then
   export CDC_INNER=1
   # Dedicated session bus with isolated services: nothing started inside may clobber the real
   # session's sockets or data (accessibility, keyring, portals, indexer, dconf...).
-  RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-desktop-control-escritorio"
+  RUN="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-desktop-control-escritorio-$KEY"
   mkdir -p -m 700 "$RUN" "$RUN/servicios" "$RUN/rt"
   rm -f "$RUN/servicios/"*.service
   # Accessibility: its own bus, in a private folder (not /run/user/UID/at-spi/bus).
@@ -55,8 +58,8 @@ EOF
 fi
 
 SIZE="${CDC_SIZE:-1600x900}"
-WL=cdc-claude
-export CDC_CLAUDE_DESKTOP=1
+WL="cdc-claude-$KEY"
+export CDC_CLAUDE_DESKTOP=1 CDC_INSTANCE="$KEY"
 gnome-shell --headless --wayland --no-x11 --virtual-monitor "$SIZE" --wayland-display=$WL &
 SHELL_PID=$!
 trap 'kill $SHELL_PID 2>/dev/null' EXIT
@@ -69,7 +72,9 @@ fi
 dbus-update-activation-environment WAYLAND_DISPLAY=$WL GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland DISPLAY=
 export WAYLAND_DISPLAY=$WL GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export CDC_DESKTOP=claude
-export CDC_CONFIG_DIR="$HOME/.config/claude-desktop-control/escritorio"
-export CDC_RUN_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-desktop-control-escritorio"
-mkdir -p -m 700 "$CDC_CONFIG_DIR"
+export CDC_INSTANCE="$KEY"
+export CDC_CONFIG_DIR="$HOME/.config/claude-desktop-control/escritorio/$KEY"
+export CDC_STATE_DIR="$HOME/.local/state/claude-desktop-control/escritorio/$KEY"
+export CDC_RUN_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-desktop-control-escritorio-$KEY"
+mkdir -p -m 700 "$CDC_CONFIG_DIR" "$CDC_STATE_DIR"
 python3 "$ROOT/daemon/cdcd.py"

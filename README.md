@@ -27,7 +27,7 @@ Requirements: GNOME 48–50 on Wayland, Python 3.10+ with PyGObject, GTK 4 and l
 ## Using it
 
 - **Switch** in the top right (mouse icon): on or off. The **Pause** key (or **Ctrl+Alt+P**) also turns it off.
-- In its menu you choose **where Claude works**: on your desktop, or on **its own desktop**, a separate session with its own mouse and keyboard, so you keep working ("Watch its desktop" opens a live view).
+- In its menu you choose **where Claude works**: on your desktop, or on **its own desktop**, a separate session with its own mouse and keyboard, so you keep working ("Watch its desktop" opens a live view). **Each Claude Code session gets its own desktop**, so several sessions can work at once without touching each other; the app lists the connected sessions (by the title you see in Claude), what each one is doing, and lets you pause just one.
 - While Claude acts you see an orange border, a bar at the bottom, and hear a short sound.
 
 ## What it installs and runs
@@ -35,7 +35,7 @@ Requirements: GNOME 48–50 on Wayland, Python 3.10+ with PyGObject, GTK 4 and l
 Full disclosure of everything the plugin does on your machine:
 
 - **MCP server** (`server/index.js`, Node): started by Claude Code over stdio; talks only to the local daemon's Unix socket. No network access.
-- **User service** `claude-desktop-control.service` (Python, `~/.local/share/claude-linux-desktop`): the daemon. Optional second unit `claude-desktop-control-escritorio.service` runs a headless GNOME Shell for Claude's own desktop, only when you pick it.
+- **User service** `claude-desktop-control.service` (Python, `~/.local/share/claude-linux-desktop`): the daemon. Optional template unit `claude-desktop-control-escritorio@<session>.service` runs a headless GNOME Shell for each session's own desktop, only when you pick that mode; it starts on the session's first action and stops 2 minutes after the session closes.
 - **GNOME Shell extension** `claude-desktop-control@local`: top-bar switch, overlay, silent screenshots, window list.
 - **udev rule** `/etc/udev/rules.d/60-claude-desktop-control-uinput.rules` and `/etc/modules-load.d/claude-desktop-control-uinput.conf` (created only by `permiso-uinput.sh`, with your sudo password): lets your logged-in user create virtual input devices.
 - **Optional root helper** `daemon/rootd.py`: started through pkexec only when Claude calls `sudo_start` and you approve GNOME's password dialog; ends with sudo mode.
@@ -113,7 +113,7 @@ npm install
 npm run test:e2e   # moves the real mouse and types: don't touch anything for ~30 s
 ```
 
-To test the extension without logging out, use Claude's own desktop (`systemctl --user start claude-desktop-control-escritorio.service`). **Don't start `gnome-shell --headless` under a plain `dbus-run-session`**: it starts its own accessibility bus at `/run/user/UID/at-spi/bus`, replaces your session's one and deletes it on exit. `scripts/escritorio-claude-run.sh` avoids that with its own D-Bus config.
+To test the extension without logging out, use Claude's own desktop (`systemctl --user start claude-desktop-control-escritorio@test.service`). **Don't start `gnome-shell --headless` under a plain `dbus-run-session`**: it starts its own accessibility bus at `/run/user/UID/at-spi/bus`, replaces your session's one and deletes it on exit. `scripts/escritorio-claude-run.sh` avoids that with its own D-Bus config.
 
 ## Known issues
 
