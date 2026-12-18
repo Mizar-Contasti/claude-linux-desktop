@@ -7,4 +7,3 @@ Icon=local.ClaudeDesktopControl.App
 Terminal=false
 Categories=Utility;
 StartupWMClass=local.ClaudeDesktopControl.App
-NoDisplay=true
