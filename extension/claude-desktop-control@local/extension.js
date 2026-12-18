@@ -54,6 +54,14 @@ function allowedMonitorIndex(connector) {
     }
 }
 
+const CAPTURE_STATUSES = ['Looking at the screen', 'Watching the screen'];
+
+// The session that acted most recently (the daemon sorts them by last activity).
+function activeSession(sessions) {
+    const live = sessions.filter(x => x.connected);
+    return live.find(x => x.status && x.status !== 'Idle') ?? live[0] ?? null;
+}
+
 function playSound(name, description) {
     try {
         global.display.get_sound_player().play_from_theme(name, description, null);
@@ -208,7 +216,9 @@ class ShellService {
             if (!parent || parent.get_path() !== CAPTURE_DIR || !path.endsWith('.png') || path.includes('/../'))
                 throw new Error('screenshot path not allowed');
             // The border and the "Claude is using your computer" label are left out of the screenshot.
-            const hidden = this._ext.overlayHideForCapture();
+            // The app's live view (visor.png) shows everything, border and flash included.
+            const forViewer = file.get_basename() === 'visor.png';
+            const hidden = forViewer ? false : this._ext.overlayHideForCapture();
             if (hidden)
                 await sleepMs(60);
             let stream;
@@ -221,6 +231,9 @@ class ShellService {
                     this._ext.overlayRestoreAfterCapture();
             }
             invocation.return_value(new GLib.Variant('(s)', [JSON.stringify({path})]));
+            // The app's live view of this desktop (visor.png) is not a screenshot by Claude.
+            if (!forViewer)
+                this._ext.captureFeedback();
         } catch (e) {
             invocation.return_dbus_error('local.ClaudeDesktopControl.Error.Failed', String(e.message ?? e));
         }
@@ -279,6 +292,8 @@ class ShellService {
 class Overlay {
     constructor() {
         this._actors = [];
+        this._banners = [];
+        this._flashes = new Set();
         this._visible = false;
         this._suspended = false;
         this._only = -1;
@@ -300,8 +315,9 @@ class Overlay {
                 style_class: 'cdc-glow', reactive: false,
                 x: m.x, y: m.y, width: m.width, height: m.height,
             }));
-            const banner = new St.Label({text: IS_CLAUDE_DESKTOP ? 'Claude is working here' : 'Claude is using your computer', style_class: 'cdc-banner', reactive: false});
+            const banner = new St.Label({text: this._text ?? (IS_CLAUDE_DESKTOP ? 'Claude is working here' : 'Claude is using your computer'), style_class: 'cdc-banner', reactive: false});
             this._add(banner);
+            this._banners.push(banner);
             const top = m.index === Main.layoutManager.primaryIndex ? Main.panel.height : 0;
             const place = () => banner.set_position(m.x + Math.floor((m.width - banner.width) / 2), m.y + top + 12);
             banner.connect('notify::width', place);
@@ -316,6 +332,42 @@ class Overlay {
             a.destroy();
         }
         this._actors = [];
+        this._banners = [];
+    }
+
+    setText(text) {
+        if (text === this._text)
+            return;
+        this._text = text;
+        for (const b of this._banners)
+            b.text = text;
+    }
+
+    // Right after a screenshot: an orange flash on the screens that were captured.
+    flash() {
+        for (const m of Main.layoutManager.monitors) {
+            if (this._only >= 0 && m.index !== this._only)
+                continue;
+            const w = new St.Widget({style_class: 'cdc-shot', reactive: false, x: m.x, y: m.y,
+                width: m.width, height: m.height, opacity: 255});
+            Main.layoutManager.addTopChrome(w, {affectsStruts: false, trackFullscreen: false});
+            this._flashes.add(w);
+            w.ease({opacity: 0, duration: 650, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => this._dropFlash(w)});
+        }
+    }
+
+    _dropFlash(w) {
+        if (!this._flashes.delete(w))
+            return;
+        w.remove_all_transitions();
+        Main.layoutManager.removeChrome(w);
+        w.destroy();
+    }
+
+    _dropFlashes() {
+        for (const w of [...this._flashes])
+            this._dropFlash(w);
     }
 
     _apply() {
@@ -337,6 +389,7 @@ class Overlay {
     }
 
     hideForCapture() {
+        this._dropFlashes();  // a flash from the previous screenshot must not end up in this one
         if (!this._visible || this._suspended)
             return false;
         this._suspended = true;
@@ -351,6 +404,7 @@ class Overlay {
 
     destroy() {
         Main.layoutManager.disconnect(this._monitorsId);
+        this._dropFlashes();
         this._clear();
     }
 }
@@ -393,7 +447,8 @@ class ControlBar extends St.BoxLayout {
             this._pause.label = 'Resume';
             this.add_style_class_name('cdc-bar-paused');
         } else {
-            this._label.text = IS_CLAUDE_DESKTOP ? '●  Claude is working here' : '●  Claude is using your computer';
+            const who = state.title ? `Claude · ${state.title}` : 'Claude';
+            this._label.text = IS_CLAUDE_DESKTOP ? `●  ${who} is working here` : `●  ${who} is using your computer`;
             this._pause.label = 'Pause';
             this.remove_style_class_name('cdc-bar-paused');
         }
@@ -602,6 +657,9 @@ export default class ClaudeDesktopControlExtension extends Extension {
         this._shrinker = new ClaudeWindowShrinker();
         this._sessionTimer = 0;
         this._inSession = false;
+        this._lastShotSound = 0;
+        this._seenShots = {};
+        this._away = null;
         this._grabHotkeys();
         Main.panel.addToStatusArea(this.uuid, this._indicator, 0, 'right');
 
@@ -658,6 +716,11 @@ export default class ClaudeDesktopControlExtension extends Extension {
         this._shrinker = null;
         this._bar?.destroy();
         this._bar = null;
+        if (this._away) {
+            Main.layoutManager.removeChrome(this._away);
+            this._away.destroy();
+            this._away = null;
+        }
         this._overlay?.destroy();
         this._overlay = null;
         this._indicator?.destroy();
@@ -684,7 +747,12 @@ export default class ClaudeDesktopControlExtension extends Extension {
         } catch {
             state.sessions = [];
         }
+        state.title = activeSession(state.sessions)?.title ?? '';
         this._overlay?.setOnlyMonitor(allowedMonitorIndex(state.screens));
+        this._overlay?.setText(state.title
+            ? (IS_CLAUDE_DESKTOP ? `Claude · ${state.title} is working here` : `Claude · ${state.title} is using your computer`)
+            : (IS_CLAUDE_DESKTOP ? 'Claude is working here' : 'Claude is using your computer'));
+        this._updateAway(state);
         this._indicator.update(state);
         this._updateOverlay(state);
         this._updateSession(state);
@@ -827,6 +895,70 @@ export default class ClaudeDesktopControlExtension extends Extension {
                 return GLib.SOURCE_REMOVE;
             });
         }
+    }
+
+    // Screenshot taken: shutter sound (on your desktop) and an orange flash where it was taken.
+    captureFeedback() {
+        this._overlay?.flash();
+        if (!IS_CLAUDE_DESKTOP)
+            this._shutter();
+    }
+
+    _shutter() {
+        const now = GLib.get_monotonic_time();
+        if (now - this._lastShotSound < 1500000)
+            return;
+        this._lastShotSound = now;
+        playSound('screen-capture', 'Claude took a screenshot');
+    }
+
+    // On your desktop, while Claude works on its own one: a small pill at the top saying which
+    // session is working there; it flashes (and the shutter sounds) when that session takes a screenshot.
+    _updateAway(state) {
+        if (IS_CLAUDE_DESKTOP)
+            return;
+        const busy = state.running && !state.paused && state.where === 'claude'
+            ? state.sessions.filter(x => x.connected && x.status && x.status !== 'Idle' && !x.paused) : [];
+        for (const x of busy) {
+            if (CAPTURE_STATUSES.includes(x.status) && this._seenShots[x.key] !== x.last) {
+                this._seenShots[x.key] = x.last;
+                this._shutter();
+                this._pulseAway();
+            }
+        }
+        if (!busy.length) {
+            if (this._away)
+                this._away.visible = false;
+            return;
+        }
+        if (!this._away) {
+            this._away = new St.Label({style_class: 'cdc-away', reactive: false});
+            Main.layoutManager.addTopChrome(this._away, {affectsStruts: false, trackFullscreen: false});
+            this._away.connect('notify::width', () => this._placeAway());
+        }
+        this._away.text = busy.length === 1
+            ? `●  Claude · ${busy[0].title} · on its own desktop · ${busy[0].status}`
+            : `●  ${busy.length} Claude sessions working, each on its own desktop`;
+        this._away.visible = true;
+        this._placeAway();
+    }
+
+    _placeAway() {
+        const m = Main.layoutManager.primaryMonitor;
+        if (!m || !this._away)
+            return;
+        this._away.set_position(m.x + Math.floor((m.width - this._away.width) / 2), m.y + Main.panel.height + 10);
+    }
+
+    _pulseAway() {
+        const a = this._away;
+        if (!a)
+            return;
+        a.add_style_class_name('cdc-away-shot');
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 450, () => {
+            a.remove_style_class_name('cdc-away-shot');
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     daemonOwner() {

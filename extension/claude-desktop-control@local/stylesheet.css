@@ -63,3 +63,26 @@
 .cdc-bar-button:active { background-color: #c4613f; }
 .cdc-bar-sudo { background-color: rgba(255, 255, 255, 0.12); }
 .cdc-bar-sudo:hover { background-color: #c01c28; }
+
+/* Orange flash right after Claude takes a screenshot */
+.cdc-shot {
+  border: 6px solid rgba(217, 119, 87, 1);
+  box-shadow: inset 0 0 60px 10px rgba(217, 119, 87, 0.55);
+  background-color: rgba(217, 119, 87, 0.10);
+}
+
+/* On your desktop while Claude works on its own one */
+.cdc-away {
+  background-color: rgba(36, 36, 40, 0.94);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 10pt;
+  border-radius: 99px;
+  padding: 5px 16px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(217, 119, 87, 0.75);
+  transition-duration: 150ms;
+}
+.cdc-away.cdc-away-shot {
+  background-color: #d97757;
+  box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.45), 0 4px 18px rgba(217, 119, 87, 0.55);
+}

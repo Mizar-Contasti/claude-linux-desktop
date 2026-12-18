@@ -370,8 +370,10 @@ class Daemon:
                 time.sleep(0.5)
         try:
             f = s.makefile("rw")
+            sess = self.sessions.get(key) or {}
+            title = sess.get("title") or self.session_title(sess.get("info"))
             f.write(json.dumps({"id": 1, "token": token, "cmd": req.get("cmd"), "args": req.get("args") or {},
-                                "client": f"{client} (via main desktop)"}) + "\n")
+                                "client": f"{client} (via main desktop)", "session_title": title}) + "\n")
             f.flush()
             line = f.readline()
         finally:
@@ -443,7 +445,9 @@ class Daemon:
         out = []
         with self.sess_lock:
             for s in self.sessions.values():
-                if now - s["title_t"] > 20:
+                if s.get("fixed_title"):
+                    s["title"] = s["fixed_title"]
+                elif now - s["title_t"] > 20:
                     s["title"] = self.session_title(s["info"])
                     s["title_t"] = now
                 out.append({"key": s["key"], "title": s["title"], "connected": s["conns"] > 0,
@@ -455,8 +459,6 @@ class Daemon:
         return out
 
     def publish_sessions(self):
-        if CLAUDE_DESKTOP:
-            return
         data = json.dumps(self.sessions_list(), ensure_ascii=False)
         if data != self._sessions_json:
             self._sessions_json = data
@@ -1224,6 +1226,12 @@ class Daemon:
         summary = {k: (v[:200] + "…" if isinstance(v, str) and len(v) > 200 else v) for k, v in a.items()}
         entry = {"cliente": client, "orden": cmd, "args": summary}
         key = req.get("_session_key")
+        if CLAUDE_DESKTOP and req.get("session_title"):
+            # One of Claude's own desktops: it serves a single session, whose name the main daemon sends.
+            key = os.environ.get("CDC_INSTANCE") or "default"
+            if key not in self.sessions:
+                self.session_connected(key, {}, +1)
+            self.sessions[key]["fixed_title"] = str(req["session_title"])[:80]
         if key:
             entry["sesion"] = key
         try:
