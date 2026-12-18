@@ -210,7 +210,13 @@ class Daemon:
                 comm = f.read().strip()
             if comm == "gnome-shell":
                 return True
-            # The Claude control app (panel.py), even if the user opened it from the menu.
+            return self.pid_is_control_app(pid)
+        except Exception:
+            return False
+
+    def pid_is_control_app(self, pid):
+        """The Claude Linux Desktop app (panel.py), even if the user opened it from the menu."""
+        try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
                 argv = f.read().split(b"\0")
             script = argv[1].decode() if len(argv) > 1 else ""
@@ -221,6 +227,38 @@ class Daemon:
             return self.panel is not None and self.panel.poll() is None and pid == self.panel.pid
         except Exception:
             return False
+
+    # ------------------------------------------------------------ the user's hands on Claude's desktop
+
+    def cmd_user_input(self, events):
+        """Mouse and keyboard from the user, through the app's big viewer. Not Claude: no pause,
+        no password guard (the user may type theirs) and never logged key by key."""
+        if not CLAUDE_DESKTOP:
+            raise PermissionError("only Claude's own desktop takes the user's input from the viewer")
+        import shellinput
+        if any(ev.get("t") != "move" for ev in events):
+            self.user_until = time.time() + 2.0
+        for ev in events[:200]:
+            t = ev.get("t")
+            if t == "move":
+                shellinput._call("Motion", "(dd)", float(ev["x"]), float(ev["y"]))
+            elif t == "button" and ev.get("b") in shellinput.BUTTONS:
+                shellinput._call("Button", "(ub)", shellinput.BUTTONS[ev["b"]], bool(ev["down"]))
+            elif t == "scroll":
+                shellinput._call("Scroll", "(ii)", int(ev.get("dx", 0)), int(ev.get("dy", 0)))
+            elif t == "key" and 0 < int(ev["code"]) < 768:
+                shellinput._call("Key", "(ub)", int(ev["code"]), bool(ev["down"]))
+        if not getattr(self, "_user_logged", 0) or time.time() - self._user_logged > 60:
+            self._user_logged = time.time()
+            self.audit({"evento": "the user is using Claude's desktop from the viewer"})
+        return {"ok": True}
+
+    def wait_user_hands_off(self):
+        """Claude waits while the user is clicking or typing on this desktop."""
+        t0 = time.time()
+        while time.time() < getattr(self, "user_until", 0):
+            time.sleep(0.2)
+        return round(time.time() - t0, 1)
 
     def _on_method(self, conn, sender, path, iface, method, params, invocation):
         try:
@@ -1234,6 +1272,14 @@ class Daemon:
             self.sessions[key]["fixed_title"] = str(req["session_title"])[:80]
         if key:
             entry["sesion"] = key
+        if cmd == "user_input":
+            # Only the Claude Linux Desktop app may send the user's own clicks and keys.
+            try:
+                if not self.pid_is_control_app(req.get("_peer_pid") or -1):
+                    raise PermissionError("only the Claude Linux Desktop app can send the user's input")
+                return {"ok": True, "result": self._in_main(lambda: self.cmd_user_input(a.get("events") or []))}
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
         try:
             if cmd == "status":
                 return {"ok": True, "result": self.status(key)}
@@ -1268,6 +1314,12 @@ class Daemon:
                 if not resp.get("ok"):
                     entry["error"] = resp.get("error")
                 return resp
+            if CLAUDE_DESKTOP and cmd in INPUT_CMDS:
+                waited = self.wait_user_hands_off()
+                if waited:
+                    entry["espera_usuario_s"] = waited
+                    raise PermissionError("The user was using this desktop, so this action was NOT executed. "
+                                          "Take a new screenshot: the screen may have changed.")
             self.begin_action(f"{cmd} {json.dumps(summary, ensure_ascii=False)[:80]}")
             try:
                 if cmd in ("screenshot", "series", "sudo_start", "sudo_run", "sudo_stop"):

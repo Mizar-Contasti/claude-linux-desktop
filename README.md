@@ -27,7 +27,7 @@ Requirements: GNOME 48–50 on Wayland, Python 3.10+ with PyGObject, GTK 4 and l
 ## Using it
 
 - **Switch** in the top right (mouse icon): on or off. The **Pause** key (or **Ctrl+Alt+P**) also turns it off.
-- In its menu you choose **where Claude works**: on your desktop, or on **its own desktop**, a separate session with its own mouse and keyboard, so you keep working ("Watch its desktop" opens a live view). **Each Claude Code session gets its own desktop**, so several sessions can work at once without touching each other; the app lists the connected sessions (by the title you see in Claude), what each one is doing, and lets you pause just one.
+- In its menu you choose **where Claude works**: on your desktop, or on **its own desktop**, a separate session with its own mouse and keyboard, so you keep working ("Watch its desktop" opens a live view). **Each Claude Code session gets its own desktop**, so several sessions can work at once without touching each other; the app lists the connected sessions (by the title you see in Claude), what each one is doing, and lets you pause just one. In the enlarged view you can **click and type on Claude's desktop yourself** (to sign in, type a password or approve something it can't); while you do, Claude's own clicks wait.
 - While Claude acts you see an orange border, a bar at the bottom, and hear a short sound.
 
 ## What it installs and runs

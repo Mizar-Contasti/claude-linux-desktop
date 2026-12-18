@@ -13,6 +13,7 @@ Single instance: opening it again brings it to the front.
 """
 import json
 import os
+import queue
 import socket
 import subprocess
 import sys
@@ -79,6 +80,9 @@ class DeskClient:
         self.key = None
 
     def frame(self, key):
+        return self.call(key, "frame")
+
+    def call(self, key, cmd, args=None):
         if key != self.key:
             self.close()
             self.key = key
@@ -89,7 +93,8 @@ class DeskClient:
             self.sock.connect(os.path.join(desk_run(key), "cdcd.sock"))
             self.f = self.sock.makefile("rw")
         try:
-            self.f.write(json.dumps({"id": 1, "token": self.token, "cmd": "frame", "client": "app"}) + "\n")
+            self.f.write(json.dumps({"id": 1, "token": self.token, "cmd": cmd, "args": args or {},
+                                     "client": "app"}) + "\n")
             self.f.flush()
             line = self.f.readline()
         except OSError:
@@ -121,6 +126,10 @@ class Window(Adw.ApplicationWindow):
         self.alive = True
         self.show_view = False
         self.desk = DeskClient()
+        # The user's own clicks and keys in the big viewer go to Claude's desktop (own connection).
+        self.input_q = queue.Queue()
+        self.desk_in = DeskClient()
+        threading.Thread(target=self.send_input, daemon=True).start()
         self.sessions = []
         self.sessions_raw = None
         self.view_key = None
@@ -417,13 +426,110 @@ class Window(Adw.ApplicationWindow):
         if getattr(self, "last_frame", None):
             self.big_picture.set_paintable(Gdk.Texture.new_from_filename(self.last_frame))
         tb.set_content(self.big_picture)
+        hint = Gtk.Label(label="You can click and type here: it goes to Claude's desktop",
+                         css_classes=["dim-label", "caption"], margin_bottom=8)
+        tb.add_bottom_bar(hint)
         self.big.set_content(tb)
+        self.attach_input(self.big, self.big_picture)
 
         def closed(*_):
             self.big = self.big_picture = None
             return False
         self.big.connect("close-request", closed)
         self.big.present()
+
+    # ---------------------------------------------------------------- the user's hands
+
+    def to_desk(self, x, y):
+        """Viewer point → pixel of Claude's desktop (the picture keeps its aspect ratio)."""
+        tex = self.big_picture.get_paintable() if self.big_picture else None
+        if not tex:
+            return None
+        W, H = tex.get_intrinsic_width(), tex.get_intrinsic_height()
+        w, h = self.big_picture.get_width(), self.big_picture.get_height()
+        if not (W and H and w and h):
+            return None
+        k = min(w / W, h / H)
+        ox, oy = (w - W * k) / 2, (h - H * k) / 2
+        dx, dy = (x - ox) / k, (y - oy) / k
+        if not (0 <= dx < W and 0 <= dy < H):
+            return None
+        return round(dx, 1), round(dy, 1)
+
+    def push(self, *events):
+        if self.view_key:
+            for ev in events:
+                self.input_q.put((self.view_key, ev))
+
+    def attach_input(self, win, pic):
+        pic.set_focusable(True)
+        pic.set_cursor(Gdk.Cursor.new_from_name("default"))
+        BTN = {1: "left", 2: "middle", 3: "right"}
+
+        motion = Gtk.EventControllerMotion()
+        # Only drags move Claude's pointer: hovering over the viewer does not disturb it.
+        self.buttons_down = 0
+        motion.connect("motion", lambda _c, x, y: self.buttons_down and (p := self.to_desk(x, y)) and
+                       self.push({"t": "move", "x": p[0], "y": p[1]}))
+        pic.add_controller(motion)
+
+        click = Gtk.GestureClick(button=0)
+
+        def pressed(g, _n, x, y):
+            pic.grab_focus()
+            p = self.to_desk(x, y)
+            b = BTN.get(g.get_current_button())
+            if p and b:
+                self.buttons_down += 1
+                self.push({"t": "move", "x": p[0], "y": p[1]}, {"t": "button", "b": b, "down": True})
+
+        def released(g, _n, x, y):
+            b = BTN.get(g.get_current_button())
+            if b and self.buttons_down:
+                self.buttons_down -= 1
+                self.push({"t": "button", "b": b, "down": False})
+        click.connect("pressed", pressed)
+        click.connect("released", released)
+        pic.add_controller(click)
+
+        scroll = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES |
+                                           Gtk.EventControllerScrollFlags.DISCRETE)
+        scroll.connect("scroll", lambda _c, dx, dy: (self.push({"t": "scroll", "dx": int(dx), "dy": int(dy)}),
+                                                     True)[1])
+        pic.add_controller(scroll)
+
+        # Keys: the hardware keycode (evdev + 8) goes as is, so the layout of Claude's desktop applies.
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", lambda _c, _v, code, _m: (self.push({"t": "key", "code": code - 8,
+                                                                          "down": True}), True)[1])
+        keys.connect("key-released", lambda _c, _v, code, _m: self.push({"t": "key", "code": code - 8,
+                                                                         "down": False}))
+        pic.add_controller(keys)
+
+    def send_input(self):
+        while self.alive:
+            key, ev = self.input_q.get()
+            batch = [ev]
+            # Group what has piled up; only the last pointer move of a row matters.
+            while len(batch) < 100:
+                try:
+                    k2, ev2 = self.input_q.get_nowait()
+                except queue.Empty:
+                    break
+                if k2 != key:
+                    self.input_q.put((k2, ev2))
+                    break
+                if ev2["t"] == "move" and batch[-1]["t"] == "move":
+                    batch[-1] = ev2
+                else:
+                    batch.append(ev2)
+            try:
+                self.desk_in.call(key, "user_input", {"events": batch})
+            except Exception:
+                self.desk_in.close()
+            if batch[-1]["t"] == "move":
+                time.sleep(0.03)
 
     def on_stop_root(self, *_):
         self.call("StopRoot", timeout=15000)
