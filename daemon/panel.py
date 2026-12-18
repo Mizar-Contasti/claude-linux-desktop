@@ -22,7 +22,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 APP_ID = "local.ClaudeDesktopControl.App"
 BUS_NAME = "local.ClaudeDesktopControl"
@@ -50,10 +51,14 @@ CSS = """
 .state-pill.on { background-color: alpha(#d97757, 0.18); color: var(--accent-color); }
 .state-pill.acting { background-color: #d97757; color: #ffffff; }
 .live-view {
-  border-radius: 12px; background-color: #1d1d20;
+  border-radius: 10px; background-color: #1d1d20;
   box-shadow: 0 0 0 1px alpha(currentColor, 0.12);
 }
-.live-dot { color: #e01b24; }
+.live-tile { padding: 0; border-radius: 10px; }
+.enlarge-badge {
+  margin: 5px; padding: 3px; border-radius: 6px; color: #ffffff;
+  background-color: rgba(0, 0, 0, 0.55); -gtk-icon-size: 12px;
+}
 """
 
 
@@ -95,7 +100,7 @@ class DeskClient:
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Claude Linux Desktop")
-        self.set_default_size(440, -1)
+        self.set_default_size(460, -1)
         self.set_icon_name(APP_ID)
 
         self.updating = False
@@ -116,9 +121,23 @@ class Window(Adw.ApplicationWindow):
 
         page = Adw.PreferencesPage()
 
-        # Hero: icon, name and state.
-        hero = Gtk.Box(spacing=14)
-        hero.append(Gtk.Image(icon_name=APP_ID, pixel_size=56))
+        # Hero: a fixed 144x81 tile (app icon, or Claude's desktop live), name and state.
+        self.tile = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
+                              width_request=144, height_request=81, valign=Gtk.Align.CENTER)
+        self.tile.add_named(Gtk.Image(icon_name=APP_ID, pixel_size=84), "icon")
+        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
+                                   css_classes=["live-view"], width_request=144, height_request=81,
+                                   hexpand=False, vexpand=False)
+        self.picture.set_overflow(Gtk.Overflow.HIDDEN)
+        over = Gtk.Overlay(child=self.picture)
+        over.add_overlay(Gtk.Image(icon_name="view-fullscreen-symbolic", css_classes=["enlarge-badge"],
+                                   halign=Gtk.Align.END, valign=Gtk.Align.END))
+        live_btn = Gtk.Button(child=over, css_classes=["flat", "live-tile"],
+                              tooltip_text="Enlarge Claude's desktop")
+        live_btn.connect("clicked", self.open_big)
+        self.tile.add_named(live_btn, "live")
+        hero = Gtk.Box(spacing=16)
+        hero.append(self.tile)
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
         texts.append(Gtk.Label(label="Claude Linux Desktop", css_classes=["hero-title"], xalign=0))
         self.pill = Gtk.Label(label="Connecting…", css_classes=["state-pill"], halign=Gtk.Align.START,
@@ -137,38 +156,22 @@ class Window(Adw.ApplicationWindow):
         main.add(self.switch)
         page.add(main)
 
-        # Where it works.
-        where = Adw.PreferencesGroup(title="Where Claude works")
-        self.r_mine = Gtk.CheckButton()
-        self.r_own = Gtk.CheckButton(group=self.r_mine)
-        for radio, icon_name, t, s in (
-                (self.r_mine, "video-display-symbolic", "Your desktop",
-                 "Uses your mouse, keyboard and screens"),
-                (self.r_own, "view-dual-symbolic", "Its own desktop",
-                 "A separate desktop with its own mouse — you keep working")):
-            row = Adw.ActionRow(title=t, subtitle=s, activatable_widget=radio)
-            row.add_prefix(Gtk.Image(icon_name=icon_name))
-            radio.set_valign(Gtk.Align.CENTER)
-            row.add_suffix(radio)
-            radio.connect("toggled", self.on_where)
-            where.add(row)
-        self.screens = Adw.ComboRow(title="Screens", subtitle="Which of your screens Claude may use")
+        # Where it works: one compact segmented toggle; Screens only for the user's desktop.
+        where = Adw.PreferencesGroup()
+        self.where_toggle = Adw.ToggleGroup(valign=Gtk.Align.CENTER, css_classes=["round"])
+        self.where_toggle.add(Adw.Toggle(name="usuario", label="Your desktop",
+                                         tooltip="Uses your mouse, keyboard and screens"))
+        self.where_toggle.add(Adw.Toggle(name="claude", label="Its own",
+                                         tooltip="A separate desktop with its own mouse; you keep working"))
+        self.where_toggle.connect("notify::active-name", self.on_where)
+        works = Adw.ActionRow(title="Works on")
+        works.add_suffix(self.where_toggle)
+        where.add(works)
+        self.screens = Adw.ComboRow(title="Screens")
         self.screens_ids = []
         self.screens.connect("notify::selected", self.on_screens)
         where.add(self.screens)
         page.add(where)
-
-        # Live view of Claude's desktop.
-        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
-                                   css_classes=["live-view"], width_request=112, height_request=63,
-                                   valign=Gtk.Align.CENTER, margin_top=8, margin_bottom=8)
-        self.picture.set_overflow(Gtk.Overflow.HIDDEN)
-        self.view_row = Adw.ActionRow(title="Watch its desktop", subtitle="● Live — click to enlarge",
-                                      activatable=True, visible=False)
-        self.view_row.add_prefix(self.picture)
-        self.view_row.add_suffix(Gtk.Image(icon_name="view-fullscreen-symbolic"))
-        self.view_row.connect("activated", self.open_big)
-        where.add(self.view_row)
         self.big = None
         self.big_picture = None
 
@@ -224,7 +227,7 @@ class Window(Adw.ApplicationWindow):
     def refresh(self):
         if not self.running():
             self.set_switch(False)
-            self.set_pill("Off — the service isn't running")
+            self.set_pill("Off · service not running")
             self.banner.set_revealed(False)
             self.set_view(False)
             return
@@ -232,25 +235,25 @@ class Window(Adw.ApplicationWindow):
         acting = self.prop("Acting", False)
         where = self.prop("Where", "usuario") or "usuario"
         self.updating = True
-        (self.r_own if where == "claude" else self.r_mine).set_active(True)
+        self.where_toggle.set_active_name(where)
         self.fill_screens()
         self.updating = False
         self.screens.set_visible(where != "claude")
         self.banner.set_revealed(bool(self.prop("RootActive", False)))
         self.set_switch(not paused)
         if paused:
-            self.set_pill("Off — Claude can't see or touch anything")
+            self.set_pill("Off · Claude can't see or touch anything")
         elif acting and where != "claude":
-            self.set_pill("● Claude is using your computer", "acting")
+            self.set_pill("● Using your computer", "acting")
         else:
-            self.set_pill("On — " + ("its own desktop" if where == "claude" else "your desktop"), "on")
+            self.set_pill("On · " + ("its own desktop" if where == "claude" else "your desktop"), "on")
         self.set_view(where == "claude")
 
     def set_view(self, on):
         if on == self.show_view:
             return
         self.show_view = on
-        self.view_row.set_visible(on)
+        self.tile.set_visible_child_name("live" if on else "icon")
         if not on:
             self.picture.set_paintable(None)
             self.desk.close()
@@ -269,10 +272,12 @@ class Window(Adw.ApplicationWindow):
         self.call("SetPaused", GLib.Variant("(b)", (not on,)))
         self.refresh()
 
-    def on_where(self, radio):
-        if self.updating or not radio.get_active() or not self.running():
+    def on_where(self, group, _pspec):
+        if self.updating or not self.running():
             return
-        self.call("SetWhere", GLib.Variant("(s)", ("claude" if radio is self.r_own else "usuario",)))
+        name = group.get_active_name()
+        if name in ("usuario", "claude") and name != (self.prop("Where", "usuario") or "usuario"):
+            self.call("SetWhere", GLib.Variant("(s)", (name,)))
 
     def fill_screens(self):
         res = self.call("GetMonitors")
@@ -308,7 +313,8 @@ class Window(Adw.ApplicationWindow):
                                        css_classes=["live-view"], margin_start=12, margin_end=12,
                                        margin_bottom=12)
         self.big_picture.set_overflow(Gtk.Overflow.HIDDEN)
-        self.big_picture.set_paintable(self.picture.get_paintable())
+        if getattr(self, "last_frame", None):
+            self.big_picture.set_paintable(Gdk.Texture.new_from_filename(self.last_frame))
         tb.set_content(self.big_picture)
         self.big.set_content(tb)
 
@@ -345,17 +351,18 @@ class Window(Adw.ApplicationWindow):
         if not self.show_view:
             return False
         try:
-            tex = Gdk.Texture.new_from_filename(r["path"])
-            self.picture.set_paintable(tex)
+            self.last_frame = r["path"]
+            thumb = GdkPixbuf.Pixbuf.new_from_file_at_scale(r["path"], 144, 81, False)
+            self.picture.set_paintable(Gdk.Texture.new_for_pixbuf(thumb))
             if self.big_picture:
-                self.big_picture.set_paintable(tex)
+                self.big_picture.set_paintable(Gdk.Texture.new_from_filename(r["path"]))
         except GLib.Error:
             pass
         if not r["paused"]:
             if r["acting"]:
-                self.set_pill("● Claude is working on its desktop", "acting")
+                self.set_pill("● Working on its own desktop", "acting")
             else:
-                self.set_pill("On — its own desktop", "on")
+                self.set_pill("On · its own desktop", "on")
         return False
 
 
