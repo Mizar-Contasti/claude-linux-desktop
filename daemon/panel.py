@@ -269,7 +269,12 @@ class Window(Adw.ApplicationWindow):
                 subprocess.Popen(["systemctl", "--user", "start", MAIN_UNIT])
                 self.set_pill("Turning on…")
             return
-        self.call("SetPaused", GLib.Variant("(b)", (not on,)))
+        # Only act when the switch differs from the daemon's real state: GTK can re-emit
+        # notify::active for changes the app made itself, which caused a pause/resume loop.
+        if (not on) == bool(self.prop("Paused", False)):
+            return
+        if self.call("SetPaused", GLib.Variant("(b)", (not on,))) is not None:
+            self.proxy.set_cached_property("Paused", GLib.Variant("b", not on))
         self.refresh()
 
     def on_where(self, group, _pspec):
@@ -277,7 +282,9 @@ class Window(Adw.ApplicationWindow):
             return
         name = group.get_active_name()
         if name in ("usuario", "claude") and name != (self.prop("Where", "usuario") or "usuario"):
-            self.call("SetWhere", GLib.Variant("(s)", (name,)))
+            if self.call("SetWhere", GLib.Variant("(s)", (name,))) is not None:
+                self.proxy.set_cached_property("Where", GLib.Variant("s", name))
+            self.refresh()
 
     def fill_screens(self):
         res = self.call("GetMonitors")
@@ -298,6 +305,8 @@ class Window(Adw.ApplicationWindow):
     def on_screens(self, row, _pspec):
         i = row.get_selected()
         if self.updating or not self.running() or i >= len(self.screens_ids):
+            return
+        if self.screens_ids[i] == (self.prop("Screens", "all") or "all"):
             return
         self.call("SetScreens", GLib.Variant("(s)", (self.screens_ids[i],)))
 
