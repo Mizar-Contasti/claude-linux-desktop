@@ -68,7 +68,8 @@ const server = new McpServer(
       "(status → screens): then you only see and touch that one; do not try to leave it. If the user pauses you with the " +
       "toggle, tools wait on their own until resumed; on resume, a pending mouse or keyboard action is NOT executed " +
       "and you must take a fresh screenshot. Never type passwords or approve permission dialogs: the server refuses, " +
-      "and the user must do it.",
+      "and the user must do it. The \"Claude Linux Desktop\" window and top-bar menu are the user's controls " +
+      "(where you work, which screens, sudo): only change them when the user asks you to in this conversation.",
   },
 );
 
